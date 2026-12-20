@@ -170,3 +170,38 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 .seller-meta .seller-primary{justify-self:start}
 
 .scenario[hidden]{display:none}
+
+/* Buyer layouts share all controls and order data. */
+.layout-switcher{display:flex;align-items:center;gap:.2rem;padding:.22rem;border:1px solid #d8e1d7;background:#fff;border-radius:8px;margin-right:auto}
+.layout-button{font:inherit;font-size:.78rem;line-height:1.1;color:#385349;background:transparent;border:0;border-radius:5px;padding:.5rem .65rem;cursor:pointer;white-space:nowrap}
+.layout-button:hover{background:#f0f4ef}.layout-button[aria-pressed=true]{background:#244d40;color:#fff;font-weight:720}.layout-button:focus-visible{outline:2px solid #436d5c;outline-offset:2px}
+.buyer-layout[data-layout=flow] .overview{display:flex;flex-direction:column}
+.buyer-layout[data-layout=flow] .progress-card{order:-1;padding:1rem 1.25rem;border-top:4px solid #305c78}
+.buyer-layout[data-layout=flow] .steps{grid-template-columns:repeat(4,minmax(0,1fr));gap:.55rem}
+.buyer-layout[data-layout=flow] .steps .active{background:#e1edf6}
+.buyer-layout[data-layout=flow] .hero{background:#edf4fa;border-color:#d2e1ed}
+.buyer-layout[data-layout=flow] .hero h1,.buyer-layout[data-layout=flow] .amount{color:#1c3d58}
+.buyer-layout[data-layout=flow] .money-panel{background:#fff;border-color:#d2e1ed}
+.buyer-layout[data-layout=desk] .overview{grid-template-columns:minmax(0,3fr) minmax(225px,1fr);gap:.6rem;margin-bottom:.6rem}
+.buyer-layout[data-layout=desk] .hero{padding:1rem;background:#fff;border-color:#ccd4de;grid-template-columns:minmax(0,1fr) minmax(195px,.56fr);gap:.65rem}
+.buyer-layout[data-layout=desk] .hero h1{font-size:clamp(1.65rem,2.6vw,2.25rem);margin:.2rem 0}
+.buyer-layout[data-layout=desk] .hero-status{margin-top:.45rem}
+.buyer-layout[data-layout=desk] .money-panel{padding:.65rem;background:#eef2f6;border-color:#dce2e9}
+.buyer-layout[data-layout=desk] .amount{font-size:clamp(1.6rem,2.6vw,2.25rem);font-variant-numeric:tabular-nums}
+.buyer-layout[data-layout=desk] .positions th,.buyer-layout[data-layout=desk] .positions td{padding:.42rem .45rem}
+.buyer-layout[data-layout=desk] .positions tbody tr:nth-child(even):not(.pending){background:#f6f8fb}
+.buyer-layout[data-layout=desk] .positions td:nth-child(n+2){font-variant-numeric:tabular-nums}
+.buyer-layout[data-layout=cards] .overview{grid-template-columns:1fr}
+.buyer-layout[data-layout=cards] .hero{background:#fcf0dd;border-color:#e8d6b8;border-radius:16px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.buyer-layout[data-layout=cards] .money-panel{background:#fff9ee;border-color:#e3d3b7;border-radius:12px}
+.buyer-layout[data-layout=cards] .progress-card,.buyer-layout[data-layout=cards] .invoice,.buyer-layout[data-layout=cards] .breakdown-tile{border-radius:12px}
+.buyer-layout[data-layout=cards] .steps{grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}
+.buyer-layout[data-layout=cards] .positions{display:block}
+.buyer-layout[data-layout=cards] .positions thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.buyer-layout[data-layout=cards] .positions tbody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.buyer-layout[data-layout=cards] .positions tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #e5dccb;border-radius:10px;background:#fffcf5;padding:.25rem .45rem;align-items:start}
+.buyer-layout[data-layout=cards] .positions th,.buyer-layout[data-layout=cards] .positions td{display:block;width:auto;padding:.48rem .5rem;border:0}
+.buyer-layout[data-layout=cards] .positions th{grid-column:1/-1;border-bottom:1px solid #eee4d2}
+.buyer-layout[data-layout=cards] .positions td::before{display:block;content:attr(data-label);font-size:.7rem;color:#645b50;margin-bottom:.1rem}
+@media(max-width:800px){.top-inner:has(.layout-switcher){flex-wrap:wrap;padding:.4rem 0;column-gap:.35rem;row-gap:.35rem}.layout-switcher{order:3;flex:1 0 100%;overflow:auto}.layout-button{flex:1;padding:.45rem .34rem}.buyer-layout[data-layout=desk] .overview{grid-template-columns:1fr}}
+@media(max-width:620px){.buyer-layout[data-layout=flow] .steps,.buyer-layout[data-layout=cards] .steps{grid-template-columns:repeat(2,minmax(0,1fr))}.buyer-layout[data-layout=desk] .hero,.buyer-layout[data-layout=cards] .hero,.buyer-layout[data-layout=cards] .positions tbody{grid-template-columns:1fr}}

@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=14';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=17';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -85,12 +85,32 @@ function init(order,original){
     buttons.append(button);
   }
   add(form,bar,buttons);
-  const body=el('div');
+  const body=el('div','buyer-layout');
+  const layouts=[['classic','Основной','Текущий вид кабинета'],['flow','Маршрут','Этапы и следующее действие на первом плане'],['desk','Реестр','Позиции и суммы на первом плане'],['cards','Карточки','Крупные карточки и документы']];
+  const layoutNav=document.querySelector('#buyer-layouts');
+  let layout=new URL(location.href).searchParams.get('layout');
+  if(!layouts.some(([id])=>id===layout))layout='classic';
+  const layoutButtons=layouts.map(([id,name,hint])=>{
+    const button=el('button','layout-button',name);
+    button.type='button';button.title=hint;button.dataset.layout=id;
+    button.onclick=()=>{
+      if(layout===id)return;
+      layout=id;
+      const url=new URL(location.href);
+      if(id==='classic')url.searchParams.delete('layout');else url.searchParams.set('layout',id);
+      history.replaceState(null,'',url);
+      render();
+    };
+    layoutNav.append(button);
+    return button;
+  });
   const live=el('p','sr-only');live.setAttribute('role','status');
   add(main,form,live,body);document.querySelector('#load')?.remove();
 
   let activeFilter='all',approving=false,approvalError='';
   function render(){
+    body.dataset.layout=layout;
+    for(const button of layoutButtons)button.setAttribute('aria-pressed',String(button.dataset.layout===layout));
     const isDemo=mode!=='live';
     form.hidden=!isDemo;
     buttons.hidden=!isDemo;
@@ -148,7 +168,8 @@ function init(order,original){
         el('span','badge payment',canDownload?(paid?'Оплата: отмечена':'Оплата: не оплачено'):'Оплата: счёт ещё не выставлен'),
         ...(canDownload?[download(preview),el('small','fine','Учебный документ · не для оплаты')]:[]),
         ...(approvalAvailable?[add(el('div','hero-approval'),makeApproveButton(),...(approvalError?[el('p','fine',approvalError)]:[]))]:[])));
-    const top=add(el('div','overview'),hero,add(el('section','card progress-card'),el('h2','','Как идёт обработка'),timeline(step)));
+    const progress=add(el('section','card progress-card'),el('h2','','Как идёт обработка'),timeline(step));
+    const top=add(el('div','overview'),...(layout==='flow'?[progress,hero]:[hero,progress]));
     const section=el('section','card item-section');section.id='positions';
     add(section,add(el('div','section-heading'),add(el('div'),el('p','eyebrow','СОСТАВ ЗАЯВКИ'),el('h2','','Товарные позиции')),
       el('span','badge',countText(items.length))));
@@ -224,7 +245,12 @@ function init(order,original){
     details.id='payer';
     const payerWasOpen=body.querySelector('#payer')?.open;
     if(payerWasOpen!==undefined)details.open=payerWasOpen;
-    body.replaceChildren(top,...visuals,section,details);
+    const invoicePanel=visuals.find(node=>node.id==='documents');
+    const approvalPanel=visuals.find(node=>node.classList.contains('approval-card'));
+    const breakdownPanel=visuals.find(node=>node.classList.contains('breakdown'));
+    const featured=layout==='desk'?[approvalPanel,section]:layout==='cards'?[invoicePanel,approvalPanel,breakdownPanel]:[];
+    const panels=[...new Set([...featured.filter(Boolean),...visuals,section])];
+    body.replaceChildren(top,...panels,details);
   }
   let loading=false;
   async function refreshOrder(force=false){
