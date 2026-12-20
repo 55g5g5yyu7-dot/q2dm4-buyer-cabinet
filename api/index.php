@@ -78,11 +78,11 @@ function cabinetRow(): array {
 }
 function invoiceMatches(array $original,array $items): bool {
     // Compare only the invoice-bearing rows; ETA isn't present in the PDF.
-    $reduce=static function(array $rows): array {
-        return array_values(array_map(static fn(array $r)=>[$r['id'],$r['supplierName'],$r['supplierSku'],$r['quantity'],$r['unit'],$r['unitPriceKopecks']],
+    return invoiceLines($original)===invoiceLines($items);
+}
+function invoiceLines(array $rows): array {
+    return array_values(array_map(static fn(array $r)=>[$r['id'],$r['supplierName'],$r['supplierSku'],$r['quantity'],$r['unit'],$r['unitPriceKopecks']],
             array_filter($rows,static fn(array $r)=>$r['status']==='matched')));
-    };
-    return $reduce($original)===$reduce($items);
 }
 // Only known fixture phrases become numbers. Existing custom text is retained as a note.
 function legacyLead(?string $text): array {
@@ -93,21 +93,23 @@ function legacyLead(?string $text): array {
     };
 }
 function leadFrom(array $row): array {
-    return $row['dispatchLead']??legacyLead($row['shippingEta']??null);
+    $lead=$row['dispatchLead']??legacyLead($row['shippingEta']??null);
+    $lead['delay']=null;
+    return $lead;
 }
 function validatedLead(mixed $lead, int $id): array {
     if(!is_array($lead))fail(422,"Строка $id: проверьте срок отгрузки.");
-    $min=$lead['min']??null;$max=$lead['max']??null;$delay=$lead['delay']??null;
+    $min=$lead['min']??null;$max=$lead['max']??null;
     $note=clean($lead['note']??'',160);
-    foreach([$min,$max,$delay] as $n)if($n!==null&&(!is_int($n)||$n<0||$n>365))fail(422,"Строка $id: срок задаётся целыми рабочими днями от 0 до 365.");
-    if(($min===null)!==($max===null)||($min!==null&&$max<$min)||($delay!==null&&($max===null||$delay<=$max)))
-        fail(422,"Строка $id: заполните обе границы срока. Задержка должна быть больше верхней границы.");
-    return ['min'=>$min,'max'=>$max,'delay'=>$delay,'note'=>$note];
+    foreach([$min,$max] as $n)if($n!==null&&(!is_int($n)||$n<0||$n>365))fail(422,"Строка $id: срок задаётся целыми рабочими днями от 0 до 365.");
+    if(($min===null)!==($max===null)||($min!==null&&$max<$min))
+        fail(422,"Строка $id: заполните обе границы срока.");
+    return ['min'=>$min,'max'=>$max,'delay'=>null,'note'=>$note];
 }
 function leadLabel(array $lead): ?string {
     if($lead['min']===null)return null;
     $range=$lead['min']===$lead['max']?(string)$lead['min']:$lead['min'].'–'.$lead['max'];
-    return $range.' раб. дн. после оплаты'.($lead['delay']===null?'':'; при задержке до '.$lead['delay'].' раб. дн.');
+    return $range.' раб. дн. после оплаты';
 }
 function allowedStages(array $row, bool $matches): array {
     $current=$row['stage'];
@@ -115,7 +117,7 @@ function allowedStages(array $row, bool $matches): array {
     return match($current){
         'received'=>['received','matching'],
         'matching'=>['received','matching','review'],
-        'review'=>['matching','review',...($matches?['invoice']:[])],
+        'review'=>['matching','review'],
         'invoice'=>['review','invoice'],
     };
 }
@@ -133,11 +135,11 @@ function view(bool $seller, ?array $r=null): array {
     unset($item);
     $total=0;$matched=0;
     foreach($items as $item)if($item['status']==='matched'){$total+=$item['lineTotalKopecks'];$matched++;}
-    return ['number'=>$orig['number'],'payer'=>$orig['payer'],'invoice'=>$orig['invoice'],'currency'=>'RUB',
+    return ['number'=>$orig['number'],'payer'=>$orig['payer'],'invoice'=>$matches?$orig['invoice']:['number'=>'ДЕМО-'.$orig['number'].'-'.substr(hash('sha256',json_encode(invoiceLines($items),JSON_THROW_ON_ERROR)),0,8)],'currency'=>'RUB',
         'items'=>$items,'totalKopecks'=>$total,'processedCount'=>$matched,'totalCount'=>count($items),
         'paymentStatus'=>$r['payment'],'currentStage'=>$r['stage'],'revision'=>(int)$r['revision'],'updatedAt'=>$r['updated_at'],
-        'invoiceAvailable'=>$r['stage']===DEFAULT_STAGE&&$matches,
-        ...($seller?['allowedStages'=>allowedStages($r,$matches),'matchesOriginalInvoice'=>$matches]:[])];
+        'invoiceAvailable'=>$r['stage']===DEFAULT_STAGE,
+        ...($seller?['allowedStages'=>allowedStages($r,$matches),'matchesOriginalInvoice'=>$matches,'canIssueInvoice'=>$r['stage']==='review'&&$matched>0]:[])];
 }
 function clean(mixed $text,int $limit): string {
     if(!is_string($text))fail(422,'Проверьте текстовые поля.');
@@ -178,7 +180,7 @@ function saveOrder(array $input): array {
         if($stage!==DEFAULT_STAGE||!invoiceMatches($saved['items'],$items))
             fail(422,'Сначала отдельно снимите учебную отметку оплаты, не меняя этап и позиции счёта.');
     }
-    if($stage===DEFAULT_STAGE&&!$matches){
+    if($stage===DEFAULT_STAGE&&!invoiceMatches($saved['items'],$items)){
         if($saved['stage']!==DEFAULT_STAGE||($input['reviseInvoice']??false)!==true||$payment==='paid')
             fail(422,'Исходный счёт не совпадает с предложением. Оставьте заявку на проверке.');
         $stage='review';
@@ -192,15 +194,87 @@ function saveOrder(array $input): array {
     if(!$q->rowCount())fail(409,'Заявка уже изменена в другой вкладке. Загрузите свежую версию.');
     return view(true,['revision'=>$revision+1,'stage'=>$stage,'items'=>$items,'payment'=>$payment,'updated_at'=>$now]);
 }
+function issueInvoice(array $input): array {
+    $saved=cabinetRow();
+    if(($input['revision']??null)!==(int)$saved['revision'])fail(409,'Заявка изменилась. Загрузите свежую версию.');
+    $order=view(true,$saved);
+    if(!$order['canIssueInvoice'])fail(422,'Нужно сохранённое предложение на проверке и хотя бы одна подобранная позиция.');
+    if(!$order['matchesOriginalInvoice'])renderInvoice($order);
+    $now=gmdate('c');
+    $q=db()->prepare("UPDATE cabinet SET stage='invoice',revision=revision+1,updated_at=? WHERE id=1 AND revision=? AND stage='review'");
+    $q->execute([$now,$saved['revision']]);
+    if(!$q->rowCount())fail(409,'Заявка изменилась. Загрузите свежую версию.');
+    $saved['stage']=DEFAULT_STAGE;$saved['revision']++;$saved['updated_at']=$now;
+    return view(true,$saved);
+}
+function invoiceMoney(int $k): string {
+    return number_format(intdiv($k,100),0,',',' ').','.str_pad((string)($k%100),2,'0',STR_PAD_LEFT).' руб.';
+}
+// GD renders Cyrillic with a local font. Embed each rendered page in the PDF.
+function renderInvoice(array $order): string {
+    $font=null;
+    foreach(['/usr/share/fonts/dejavu/DejaVuSans.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'] as $p)
+        if(is_readable($p)){$font=$p;break;}
+    if(!$font||!function_exists('imagettftext'))throw new RuntimeException('Invoice font or PHP GD unavailable');
+    $items=array_values(array_filter($order['items'],static fn($i)=>$i['status']==='matched'));
+    $pages=array_chunk($items,4);$obj=[1=>'<< /Type /Catalog /Pages 2 0 R >>'];$kids=[];
+    foreach($pages as $page=>$rows){
+        $im=imagecreatetruecolor(1240,1754);
+        $white=imagecolorallocate($im,255,255,255);$ink=imagecolorallocate($im,26,46,39);
+        $rule=imagecolorallocate($im,211,222,215);imagefill($im,0,0,$white);
+        $write=static function(int $size,int $y,string $s)use($im,$font,$ink):void {
+            imagettftext($im,$size,0,70,$y,$ink,$font,$s);
+        };
+        $write(32,98,'Учебный счёт '.$order['invoice']['number']);
+        $write(19,145,'Заявка №'.$order['number'].' · Не для оплаты');
+        $write(18,187,'Покупатель: '.$order['payer']['name'].' · ИНН '.$order['payer']['inn']);
+        $write(17,220,$order['payer']['address'].' · КПП '.$order['payer']['kpp']);
+        $y=300;
+        foreach($rows as $item){
+            imageline($im,70,$y-34,1170,$y-34,$rule);
+            $part='';
+            foreach(preg_split('//u',$item['id'].'. '.$item['supplierName'],-1,PREG_SPLIT_NO_EMPTY) as $char){
+                $next=$part.$char;$box=imagettfbbox(19,0,$font,$next);
+                if($part!==''&&$box[2]-$box[0]>1080){$write(19,$y,$part);$y+=32;$part=$char;}else $part=$next;
+            }
+            if($part!==''){$write(19,$y,$part);$y+=35;}
+            if($item['supplierSku']){$write(15,$y,'Артикул: '.$item['supplierSku']);$y+=29;}
+            $write(17,$y,$item['quantity'].' '.$item['unit'].' × '.invoiceMoney($item['unitPriceKopecks']).' = '.invoiceMoney($item['lineTotalKopecks']));
+            $y+=71;
+        }
+        $write(23,1580,'Итого: '.invoiceMoney($order['totalKopecks']).' · позиций: '.count($items).' из '.$order['totalCount']);
+        $write(16,1630,'Включены только подобранные позиции. Документ демонстрационный.');
+        $write(16,1685,'Страница '.($page+1).' из '.count($pages));
+        ob_start();imagejpeg($im,null,86);$jpeg=ob_get_clean();
+        if(!is_string($jpeg)||$jpeg==='')throw new RuntimeException('Invoice page rendering failed');
+        $id=3+$page*3;$img=$id+1;$stream=$id+2;$kids[]="$id 0 R";
+        $obj[$id]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /P $img 0 R >> >> /Contents $stream 0 R >>";
+        $obj[$img]='<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '.strlen($jpeg)." >>\nstream\n".$jpeg."\nendstream";
+        $cmd="q 595 0 0 842 0 0 cm /P Do Q\n";
+        $obj[$stream]='<< /Length '.strlen($cmd)." >>\nstream\n".$cmd."endstream";
+    }
+    $obj[2]='<< /Type /Pages /Count '.count($kids).' /Kids ['.implode(' ',$kids).'] >>';
+    ksort($obj);$pdf="%PDF-1.4\n";$offset=[0];
+    foreach($obj as $id=>$item){$offset[$id]=strlen($pdf);$pdf.="$id 0 obj\n$item\nendobj\n";}
+    $xref=strlen($pdf);$length=count($offset);$pdf.="xref\n0 $length\n0000000000 65535 f \n";
+    foreach(array_slice($offset,1) as $byte)$pdf.=sprintf("%010d 00000 n \n",$byte);
+    return $pdf."trailer\n<< /Size $length /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n";
+}
+
 try {
     $action=$_GET['action']??'order';
     $method=$_SERVER['REQUEST_METHOD']??'GET';
     if($method==='GET'&&$action==='order')reply(200,['order'=>view(false)]);
     if($method==='GET'&&$action==='invoice'){
-        if(!view(false)['invoiceAvailable'])fail(404,'Актуальный счёт пока не выставлен.');
+        $saved=cabinetRow();
+        $order=view(false,$saved);
+        if(!$order['invoiceAvailable'])fail(404,'Актуальный счёт пока не выставлен.');
+        $pdf=invoiceMatches(source()['items'],$saved['items'])
+            ?file_get_contents(__DIR__.'/../materials/invoice-demo.pdf'):renderInvoice($order);
+        if(!is_string($pdf)||$pdf==='')throw new RuntimeException('Empty invoice PDF');
         header('Content-Type: application/pdf');
         header('Content-Disposition: attachment; filename="invoice-demo.pdf"');
-        readfile(__DIR__.'/../materials/invoice-demo.pdf');
+        echo $pdf;
         exit;
     }
     session();
@@ -226,6 +300,7 @@ try {
         reply(200,['signedIn'=>false]);
     }
     if($action==='save')reply(200,['order'=>saveOrder($payload)]);
+    if($action==='issue')reply(200,['order'=>issueInvoice($payload)]);
     fail(404,'Операция неизвестна.');
 } catch(Throwable $e) {
     error_log('Q2DM4: '.$e->getMessage());

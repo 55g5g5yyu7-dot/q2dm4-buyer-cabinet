@@ -27,14 +27,16 @@ with tempfile.TemporaryDirectory() as state:
             if 'csrf' in result:csrf=result['csrf']
             return result
         finally:c.close()
-    def pdf(expected):
+    def pdf(expected, original=True):
         conn=http.client.HTTPConnection('127.0.0.1',8080,timeout=4)
         try:
             conn.request('GET','/api/index.php?action=invoice')
             res=conn.getresponse()
             body=res.read()
             assert res.status==expected,(res.status,body[:160])
-            if expected==200:assert body==(root/'materials/invoice-demo.pdf').read_bytes()
+            if expected==200:
+                assert body.startswith(b'%PDF-') and body.rstrip().endswith(b'%%EOF')
+                assert (body==(root/'materials/invoice-demo.pdf').read_bytes())==original
         finally:conn.close()
     try:
         for _ in range(25):
@@ -72,7 +74,7 @@ with tempfile.TemporaryDirectory() as state:
         result=call('save',200,patch)['order']
         assert result['revision']==4 and result['currentStage']=='review'
         buyer=call('order')['order']
-        assert buyer['totalKopecks']==13179400 and buyer['items'][0]['dispatchLead']['delay']==5
+        assert buyer['totalKopecks']==13179400 and buyer['items'][0]['dispatchLead']['delay'] is None
         assert not buyer['invoiceAvailable'] and buyer['items'][-1]['unitPriceKopecks'] is None
         pdf(404)
         call('save',409,patch)
@@ -93,6 +95,15 @@ with tempfile.TemporaryDirectory() as state:
         buyer=call('order')['order']
         assert buyer['items'][0]['requestedQuantity']==8 and buyer['items'][0]['offeredQuantity']==9
         assert buyer['items'][1]['shippingEta'] is None and buyer['items'][1]['dispatchLead']['note']=='Может быть от двух до пяти'
+        assert buyer['currentStage']=='review'
+        call('issue',409,{'revision':5})
+        issued=call('issue',200,{'revision':6})['order']
+        assert issued['currentStage']=='invoice' and issued['invoiceAvailable'] and issued['invoice']['number'].startswith('ДЕМО-')
+        assert call('order')['order']['invoice']['number']==issued['invoice']['number']
+        pdf(200,original=False)
+        patch.update(revision=7,stage='invoice',payment='paid',items=issued['items'])
+        assert call('save',200,patch)['order']['paymentStatus']=='paid'
+        pdf(200,original=False)
         call('logout',200,{})
         call('seller',401)
         print('PASS: access, CSRF, optimistic locking, buyer sync, invoice versioning')

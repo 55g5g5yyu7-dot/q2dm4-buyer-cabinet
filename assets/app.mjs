@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=9';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=10';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -180,7 +180,7 @@ function init(order,original){
     tabs.setAttribute('aria-label','Разделы заявки');
     if(canDownload){
       const docs=add(el('section','card invoice'),add(el('div'),el('p','eyebrow','ДОКУМЕНТЫ'),
-        el('h2','','Счёт '+order.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)+ (paid?' · оплата отмечена':' · не оплачен')),
+        el('h2','','Счёт '+data.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)+ (paid?' · оплата отмечена':' · не оплачен')),
         el('p','muted','Учебный PDF. Не для реальных платежей.')),download(preview));
       docs.id='documents';visuals.push(docs);
       tabs.append(link('К счёту','#documents'));

@@ -16,6 +16,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install demo PDF dependencies
+        run: |
+          if ! php -r 'exit(function_exists("imagettftext") ? 0 : 1);'; then
+            sudo apt-get update
+            sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-gd" fonts-dejavu-core
+          else
+            test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf || sudo apt-get install -y fonts-dejavu-core
+          fi
       - run: |
           for f in assets/*.mjs; do node --check "$f"; done
           node --test
