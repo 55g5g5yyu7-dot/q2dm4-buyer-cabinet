@@ -1,4 +1,4 @@
-import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=4';
+import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=5';
 const root=document.querySelector('#seller');
 const status=document.createElement('p');
 status.className='seller-status';status.setAttribute('role','status');
@@ -37,6 +37,7 @@ function edit(order){
   const stage=el('select');stages.forEach(x=>stage.append(option(x.id,x.id==='invoice'?'Счёт готов':x.title)));stage.value=order.currentStage;
   const payment=add(el('select'),option('unpaid','Не оплачено'),option('paid','Оплачено (демо)'));payment.value=order.paymentStatus;
   const summary=el('p','','seller-summary');
+  const review=el('div','','seller-diff');review.setAttribute('aria-live','polite');
   const consequence=el('p','','seller-consequence');consequence.setAttribute('role','status');
   const submit=Object.assign(el('button','Сохранить заявку','button seller-primary'),{type:'submit'});
   const reload=Object.assign(el('button','Загрузить сохранённое','filter'),{type:'button'});
@@ -47,21 +48,24 @@ function edit(order){
     field('Этап обработки',stage),field('Оплата',payment),
     consequence);
   form.append(meta,summary);
+  const rows=el('div','','seller-lines');
   const controls=[];
+  form.append(add(el('section','','card seller-lines-card'),el('h2','Товарные позиции'),rows));
   for(const item of order.items){
     const details=el('details','','card seller-row');
-    const sum=el('summary',item.id+' · '+item.clientName);
+    const sum=el('summary','Товар поставщика, артикул и срок');
     const name=inp(item.supplierName??'');const sku=inp(item.supplierSku??'','text',48);
     const qty=inp(String(item.quantity),'number');qty.min='1';qty.max='10000';qty.step='1';qty.required=true;
     const price=inp(item.unitPriceKopecks===null?'':String(item.unitPriceKopecks/100),'text',22);price.inputMode='decimal';price.placeholder='Например, 2 038,50';
     const eta=inp(item.shippingEta??'','text',100);
     const detail=el('p','','seller-line-summary');
-    sum.textContent='Товар поставщика, артикул и срок';
     add(details,sum,add(el('div','','editor-grid'),field('Предложенный товар',name),field('Артикул',sku),field('Срок отгрузки',eta)));
-    const heading=el('h2',item.id+' · '+item.clientName,'seller-item-title');
-    const row=add(el('section','','card seller-item'),heading,add(el('div','','editor-grid'),
-      field('Количество · '+item.unit,qty),field('Цена за единицу, ₽',price)),detail,details);
-    form.append(row);
+    const heading=el('h3',item.clientName,'seller-item-title');
+    const context=add(el('div','','seller-item-context'),el('span',String(item.id).padStart(2,'0'),'item-index'),add(el('div'),heading,
+      el('p',item.supplierName||'Товар ещё подбирается','muted'),details));
+    const row=add(el('section','','seller-item'),context,field('Количество · '+item.unit,qty),field('Цена за ед. · ₽',price),
+      add(el('div','','seller-line-total'),el('small','Сумма строки'),detail));
+    rows.append(row);
     controls.push({id:item.id,name,sku,qty,price,eta,detail,details});
   }
   let dirty=false;
@@ -69,19 +73,28 @@ function edit(order){
     supplierSku:sku.value.trim(),quantity:qty.valueAsNumber,unitPriceKopecks:parseRubles(price.value),shippingEta:eta.value.trim()}));
   function update(){
     let count=0,total=0;
-    const revising=stage.value==='invoice'&&!invoiceMatches(original,draft());
+    const lines=draft();
+    const revising=stage.value==='invoice'&&!invoiceMatches(original,lines);
     consequence.textContent=revising?'Старый PDF останется неизменным. После сохранения покупатель увидит новую сумму на этапе «Предложение на проверке».':'Оригинал счёта доступен покупателю только на этапе «Счёт готов» и при совпадении состава и цен.';
     consequence.classList.toggle('warning',revising);
     submit.textContent=revising?'Сохранить и отправить на проверку':'Сохранить заявку';
-    draft().forEach((row,i)=>{
+    lines.forEach((row,i)=>{
       const valid=row.supplierName&&Number.isInteger(row.unitPriceKopecks)&&Number.isInteger(row.quantity);
       if(valid){count++;total+=row.unitPriceKopecks*row.quantity;}
       controls[i].detail.textContent=valid?money(row.unitPriceKopecks*row.quantity):row.supplierName?'Укажите цену и количество':'Ожидает подбора';
     });
-    summary.textContent='Предварительный итог: '+money(total)+' · оценено '+count+' из '+controls.length+(dirty?' · не сохранено':'');
+    const changed=lines.filter((row,i)=>{
+      const saved=order.items[i];
+      return row.quantity!==saved.quantity||row.unitPriceKopecks!==saved.unitPriceKopecks||
+        row.supplierName!==(saved.supplierName??'')||row.supplierSku!==(saved.supplierSku??'')||row.shippingEta!==(saved.shippingEta??'');
+    });
+    summary.textContent='Предварительный итог: '+money(total)+' · оценено '+count+' из '+controls.length;
+    review.textContent=changed.length?'Строк изменено: '+changed.length+' · '+money(order.totalKopecks)+' → '+money(total):
+      dirty?'Изменены этап или оплата.':'Нет несохранённых изменений.';
+    review.classList.toggle('changed',dirty);
   }
   form.addEventListener('input',()=>{dirty=true;update();});
-  form.append(add(el('div','','seller-actions sticky-actions'),submit,reload,logout));
+  form.append(add(el('div','','sticky-actions'),review,add(el('div','','seller-actions'),submit,reload,logout)));
   show('Заявка №'+order.number,form);update();
   form.addEventListener('submit',async event=>{
     event.preventDefault();

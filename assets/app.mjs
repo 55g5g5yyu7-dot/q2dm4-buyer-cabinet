@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=4';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=5';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -58,28 +58,46 @@ function positions(items, hasOffer){
   return add(table,caption,add(el('thead'),head),tbody);
 }
 function init(order,original){
-  const form=el('div','scenario');
-  const selector=el('select');selector.id='scenario';
-  const label=el('label','','Этап демо');label.htmlFor=selector.id;
-  selector.append(choice('live','Текущая заявка'));
-  stages.forEach((s,i)=>selector.append(choice(s.id,(i+1)+' · '+s.title)));
+  const form=el('nav','scenario');form.setAttribute('aria-label','Режим и этапы просмотра');
+  const bar=add(el('div','scenario-caption'),el('strong','','Режим просмотра'),el('small','','Демо не меняет данные продавца'));
+  const buttons=el('div','scenario-buttons');
   const requested=new URLSearchParams(location.search).get('stage');
-  selector.value=stages.some(s=>s.id===requested)?requested:'live';
-  add(form,label,selector);
+  let mode=stages.some(s=>s.id===requested)?requested:'live';
+  const optionsForMode=[['live','Текущая заявка'],['received','1. Принята'],['matching','2. Подбор'],['review','3. Проверка'],['invoice','4. Счёт']];
+  for(const [key,label] of optionsForMode){
+    const button=el('button','filter',label);button.type='button';button.dataset.mode=key;
+    button.onclick=()=>{
+      mode=key;activeFilter='all';
+      const url=new URL(location.href);
+      if(mode==='live')url.searchParams.delete('stage');else url.searchParams.set('stage',mode);
+      url.hash='';history.replaceState(null,'',url);render();
+      if(mode==='live')refreshOrder(true);
+    };
+    buttons.append(button);
+  }
+  add(form,bar,buttons);
   const body=el('div');
   const live=el('p','sr-only');live.setAttribute('role','status');
   add(main,form,live,body);document.querySelector('#load')?.remove();
 
   let activeFilter='all';
   function render(){
-    const data=selector.value==='live'?order:original;
+    for(const button of buttons.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+    const data=mode==='live'?order:original;
     const paid=data.paymentStatus==='paid';
-    const {step,stage,items,summary,canDownload}=viewAt(data,selector.value);
+    const {step,stage,items,summary,canDownload}=viewAt(data,mode);
+    const preview=mode!=='live';
+    const revision=add(el('p',preview?'preview-label':'revision'),el('span','',preview?'Сценарий · исходные данные':'Рабочая заявка · версия '+data.revision));
+    if(!preview){
+      const refresh=el('button','text-button','Обновить данные');refresh.type='button';
+      refresh.onclick=()=>refreshOrder(true);
+      revision.append(refresh);
+    }
     live.textContent='Текущий этап: '+stage.title;
     const {groups,waiting}=offerBreakdown(items);
     const hero=add(el('section','hero'),
       add(el('div','hero-copy'),el('p','eyebrow','ЗАЯВКА ПОКУПАТЕЛЯ'),el('h1','','Заявка №'+order.number),
-        el('p','hero-meta',order.payer.name),el('p','hero-status',step===3?'Счёт готов':stage.title),el('p','description',step===3&&!summary.pending?'Все позиции включены в счёт.':stage.detail),
+        el('p','hero-meta',order.payer.name),revision,el('p','hero-status',step===3?'Счёт готов':stage.title),el('p','description',step===3&&!summary.pending?'Все позиции включены в счёт.':stage.detail),
         el('p','action',paid&&canDownload?'Оплата отмечена продавцом в демо. Повторно платить не нужно.':stage.action)),
       add(el('aside','money-panel'),el('small','',canDownload?'СУММА ПО СЧЁТУ':'СУММА ПОДОБРАННЫХ ПОЗИЦИЙ'),
         el('strong','amount',summary.matched?money(summary.total):'Уточняется'),
@@ -140,8 +158,8 @@ function init(order,original){
       definitions([['Организация',payer.name],['ИНН',payer.inn],['КПП',payer.kpp],['Адрес',payer.address],['Почта',payer.email]]),
       el('p','muted',payer.note));
     details.open=true;
-    if(selector.value==='live' && step===2) visuals.unshift(el('p','pending-note','Обновлённое предложение. Актуальный счёт ещё не выставлен.')); 
-    if(selector.value!=='live') visuals.unshift(el('p','pending-note','Демонстрация исходного сценария. Данные продавца видны в режиме «Текущая заявка».'));
+    if(mode==='live' && step===2) visuals.unshift(el('p','pending-note','Обновлённое предложение. Актуальный счёт ещё не выставлен.')); 
+
     const tabs=add(el('nav','jump-links'),link('К позициям','#positions'),link('К реквизитам','#payer'));
     tabs.setAttribute('aria-label','Разделы заявки');
     if(canDownload){
@@ -152,12 +170,28 @@ function init(order,original){
       tabs.append(link('К счёту','#documents'));
     }
     details.id='payer';
+    const payerWasOpen=body.querySelector('#payer')?.open;
+    if(payerWasOpen!==undefined)details.open=payerWasOpen;
     body.replaceChildren(top,tabs,...visuals,section,details);
   }
-  selector.addEventListener('change',()=>{
-    const url=new URL(location.href);if(selector.value==='live')url.searchParams.delete('stage');else url.searchParams.set('stage',selector.value);history.replaceState(null,'',url);
-    activeFilter='all';render();
-  });
+  let loading=false;
+  async function refreshOrder(force=false){
+    if(mode!=='live'||loading||(!force&&document.hidden))return;
+    loading=true;
+    try{
+      const response=await fetch('./api/index.php?action=order',{cache:'no-store'});
+      if(!response.ok)throw new Error('Request failed');
+      const {order:next}=await response.json();
+      if(mode==='live'&&next.revision!==order.revision){
+        order=next;render();live.textContent='Заявка обновлена до версии '+next.revision+'.';
+        if(force)body.querySelector('.text-button')?.focus();
+      }else if(force){live.textContent='Данные уже актуальны';const btn=body.querySelector('.text-button');if(btn)btn.textContent='Актуально';}
+    }catch{
+      if(force){live.textContent='Не удалось обновить заявку';const btn=body.querySelector('.text-button');if(btn)btn.textContent='Повторить обновление';}
+    }finally{loading=false;}
+  }
+  document.addEventListener('visibilitychange',()=>refreshOrder());
+  window.setInterval(()=>{if(!body.contains(document.activeElement))refreshOrder();},12000);
   render();
 }
 try {
