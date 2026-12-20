@@ -264,3 +264,18 @@ body[data-buyer-template=cards]{background-color:#f0e8fc;background-image:radial
 body[data-buyer-template=cards] .top{background:#f5eafb;border-bottom-color:#dcccF0}
 body[data-buyer-template=cards] .layout-switcher{border-color:#dcccF0}.top:has(.layout-button[data-layout=cards][aria-pressed=true]) .layout-button[aria-pressed=true]{background:#4d2d80}
 @media print{body[data-buyer-template]{background:white}}
+
+/* Keep every template visible at phone widths, including at 320 px. */
+@media(max-width:800px){
+  .layout-control .layout-switcher{overflow:visible;flex-wrap:wrap}
+}
+@media(max-width:420px){
+  .layout-control{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem}
+  .layout-control .layout-switcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem}
+  .layout-button{min-height:44px;white-space:normal}
+}
+.badge.payment--paid{background:#e2f4e8;color:#1b5733}
+.badge.payment--unpaid{background:#fff0cc;color:#694414}
+.badge.payment--idle{background:#edf0f2;color:#40515e}
+.money-panel .sum-warning{margin:.15rem 0 .35rem;padding:.55rem .65rem;border-left:3px solid #b77b2e;border-radius:4px;background:#fff4df;color:#654614;font-size:.83rem;line-height:1.4}
+.invoice .payment{display:inline-flex;margin:.25rem 0}

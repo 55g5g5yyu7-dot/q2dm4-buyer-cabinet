@@ -148,6 +148,12 @@ function init(order,original){
     }
     live.textContent='Текущий этап: '+stage.title;
     const {groups,waiting}=offerBreakdown(items);
+    const paymentLabel=!canDownload?'Счёт ещё не выставлен':paid?'Оплачено':'Не оплачено';
+    const paymentTone=!canDownload?'idle':paid?'paid':'unpaid';
+    const sumWarning=summary.matched&&waiting.length
+      ? (canDownload?'Счёт на ':'Оценено ')+summary.matched+' из '+items.length+
+        ' позиций. '+(waiting.length===1?'Одна позиция пока не учтена в сумме.':'Не все позиции учтены в сумме.')
+      : '';
     function makeApproveButton(){
         const approve=el('button','button approval-trigger','Согласовать аналоги');approve.type='button';
         approve.onclick=async()=>{
@@ -178,12 +184,12 @@ function init(order,original){
     const approvalAvailable=!preview&&step===2&&data.canApprove;
     const hero=add(el('section','hero'),
       add(el('div','hero-copy'),el('p','eyebrow','ЗАЯВКА ПОКУПАТЕЛЯ'),el('h1','','Заявка №'+order.number),
-        el('p','hero-meta',order.payer.name),revision,el('p','hero-status',step===3?'Счёт готов':stage.title),el('p','description',step===3&&!summary.pending?'Все позиции включены в счёт.':stage.detail),
+        el('p','hero-meta',order.payer.name),revision,el('p','hero-status',step===3?'Счёт готов':stage.title),el('p','description',step===3?(sumWarning?'Счёт можно скачать. Подбор ещё не завершён.':'Все позиции включены в счёт.'):stage.detail),
         el('p','action',paid&&canDownload?'Оплата отмечена продавцом в демо. Повторно платить не нужно.':!preview&&step===2?(data.buyerApproved?'Предложение согласовано. Дождитесь счёта.':'Сверьте позиции и согласуйте предложенные аналоги.'):stage.action)),
       add(el('aside','money-panel'),el('small','',canDownload?'СУММА ПО СЧЁТУ':'СУММА ПОДОБРАННЫХ ПОЗИЦИЙ'),
         el('strong','amount',summary.matched?money(summary.total):'Уточняется'),
-        el('p','',summary.matched+' из '+items.length+' позиций подобрано'),
-        el('span','badge payment',canDownload?(paid?'Оплата: отмечена':'Оплата: не оплачено'):'Оплата: счёт ещё не выставлен'),
+        sumWarning?el('p','sum-warning',sumWarning):el('p','',summary.matched+' из '+items.length+' позиций подобрано'),
+        el('span','badge payment payment--'+paymentTone,paymentLabel),
         ...(canDownload?[download(preview),el('small','fine','Учебный документ · не для оплаты')]:[]),
         ...(approvalAvailable&&layout!=='flow'?[add(el('div','hero-approval'),makeApproveButton(),...(approvalError?[el('p','fine',approvalError)]:[]))]:[])));
     const progress=add(el('section','card progress-card'),el('h2','','Как идёт обработка'),timeline(step));
@@ -228,7 +234,6 @@ function init(order,original){
     search.oninput=()=>{deskQuery=search.value;filter(activeFilter);};
     if(layout==='desk')section.append(add(el('div','desk-tools'),filters,search));else section.append(filters);
     add(section,filterTitle,status,results);
-    if(summary.matched && summary.pending) section.append(el('p','pending-note','Итог '+money(summary.total)+' относится только к '+summary.matched+' оценённым позициям. Он может измениться после подбора оставшейся позиции.'));
     const visuals=[];
     if(summary.matched){
       const breakdown=add(el('section','card breakdown'),
@@ -254,7 +259,6 @@ function init(order,original){
       definitions([['Организация',payer.name],['ИНН',payer.inn],['КПП',payer.kpp],['Адрес',payer.address],['Почта',payer.email]]),
       el('p','muted',payer.note));
     details.open=true;
-    if(!preview && step<2 && summary.matched) visuals.unshift(el('p','pending-note','Показаны сохранённые цены по уже подобранным позициям. Подбор ещё не завершён; итог может измениться.'));
     if(!preview && step===2){
       const approval=el('section','card approval-card');
       const message=el('p','muted',data.buyerApproved?'Продавец может выставить счёт на согласованные позиции.':'В согласование входят только подобранные позиции с показанными ценами, количеством и сроками. Ожидающие подбора позиции не включены.');
@@ -269,7 +273,7 @@ function init(order,original){
 
     if(canDownload){
       const docs=add(el('section','card invoice'),add(el('div'),el('p','eyebrow','ДОКУМЕНТЫ'),
-        el('h2','','Счёт '+data.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)+ (paid?' · оплата отмечена':' · не оплачен')),
+        el('h2','','Счёт '+data.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)),el('span','badge payment payment--'+paymentTone,paymentLabel),
         el('p','muted','Учебный PDF. Не для реальных платежей.')),download(preview));
       docs.id='documents';visuals.push(docs);
     }
