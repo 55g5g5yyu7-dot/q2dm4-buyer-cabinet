@@ -242,7 +242,7 @@ function renderInvoice(array $order): string {
     $pages=[[]];$pageHeight=0;
     foreach($items as $item){
         $names=$wrap($item['supplierName'],487,13);
-        $height=max(56,24+count($names)*22);
+        $height=56+(count($names)-1)*23;
         if($pageHeight+$height>780){$pages[]=[];$pageHeight=0;}
         $pages[array_key_last($pages)][]=[$item,$names,$height];
         $pageHeight+=$height;
@@ -250,7 +250,7 @@ function renderInvoice(array $order): string {
     $money=static fn(int $k):string=>substr(invoiceMoney($k),0,-strlen(' руб.'));
     $obj=[1=>'<< /Type /Catalog /Pages 2 0 R >>'];$kids=[];
     foreach($pages as $page=>$rows){
-        $im=imagecreatetruecolor(1240,1754);
+        $im=imagecreatetruecolor(2480,3508);
         $white=imagecolorallocate($im,255,255,255);$ink=imagecolorallocate($im,24,43,69);
         $rule=imagecolorallocate($im,207,217,231);$header=imagecolorallocate($im,232,237,243);
         $amber=imagecolorallocate($im,253,242,216);$amberBorder=imagecolorallocate($im,242,173,77);
@@ -259,52 +259,52 @@ function renderInvoice(array $order): string {
         $write=static function(int $size,int $x,int $y,string $s,bool $strong=false,bool $right=false,?int $color=null)use($im,$font,$bold,$ink,$width):void {
             $face=$strong?$bold:$font;
             if($right)$x-=$width($size,$s,$face);
-            imagettftext($im,$size,0,$x,$y,$color??$ink,$face,$s);
+            imagettftext($im,$size*2,0,$x*2,$y*2,$color??$ink,$face,$s);
         };
-        $write(33,98,126,'УЧЕБНЫЙ СЧЁТ',true);
-        $write(14,98,169,$order['invoice']['number'].' / Заявка №'.$order['number'],true);
-        imagefilledrectangle($im,88,203,1152,274,$amber);
-        imagerectangle($im,88,203,1152,274,$amberBorder);
-        $write(14,109,244,'ВЫМЫШЛЕННЫЕ ДАННЫЕ. НЕ ДЛЯ РЕАЛЬНЫХ ПЛАТЕЖЕЙ.',true);
-        $write(14,98,320,'Поставщик: ООО Учебный поставщик (вымышленная организация).');
-        $write(14,98,347,'Плательщик: '.$order['payer']['name']);
-        $write(14,98,374,'Тестовые ИНН '.$order['payer']['inn'].' / КПП '.$order['payer']['kpp']);
-        $write(14,98,401,$order['payer']['address'].' / '.$order['payer']['email']);
-        $write(14,98,428,'Банковские реквизиты не указаны: документ учебный.');
-        imagefilledrectangle($im,88,469,1152,528,$header);
+        $write(33,100,129,'УЧЕБНЫЙ СЧЁТ',true);
+        $write(14,100,171,$order['invoice']['number'].' / Заявка №'.$order['number'],true);
+        imagefilledrectangle($im,176,406,2304,548,$amber);
+        imagerectangle($im,176,406,2304,548,$amberBorder);
+        $write(14,108,244,'ВЫМЫШЛЕННЫЕ ДАННЫЕ. НЕ ДЛЯ РЕАЛЬНЫХ ПЛАТЕЖЕЙ.',true);
+        $write(14,100,323,'Поставщик: ООО Учебный поставщик (вымышленная организация).');
+        $write(14,100,350,'Плательщик: '.$order['payer']['name']);
+        $write(14,100,377,'Тестовые ИНН '.$order['payer']['inn'].' / КПП '.$order['payer']['kpp']);
+        $write(14,100,404,$order['payer']['address'].' / '.$order['payer']['email']);
+        $write(14,100,431,'Банковские реквизиты не указаны: документ учебный.');
+        imagefilledrectangle($im,176,938,2304,1056,$header);
         foreach([[103,'№'],[151,'Товар поставщика'],[660,'Кол-во'],[758,'Цена, руб.'],[940,'Сумма, руб.']] as [$x,$title])
             $write(14,$x,505,$title,true);
         $y=528;
         foreach($rows as [$item,$names,$height]){
-            $baseline=$y+31;
+            $baseline=$y+34;
             $write(13,103,$baseline,(string)$item['id']);
-            foreach($names as $n=>$name)$write(13,151,$baseline+$n*22,$name);
+            foreach($names as $n=>$name)$write(13,151,$baseline+$n*23,$name);
             $write(13,660,$baseline,$item['quantity'].' '.$item['unit']);
             $write(13,758,$baseline,$money($item['unitPriceKopecks']));
             $write(13,940,$baseline,$money($item['lineTotalKopecks']));
-            $y+=$height;imageline($im,88,$y,1152,$y,$rule);
+            $y+=$height;imageline($im,176,$y*2,2304,$y*2,$rule);
         }
         if($page===count($pages)-1){
-            $write(27,1139,$y+65,'Итого к оплате: '.invoiceMoney($order['totalKopecks']),true,true);
-            $write(13,98,$y+97,'Учебная сумма; отдельное начисление НДС не предусмотрено.');
+            $write(27,1139,$y+67,'Итого к оплате: '.invoiceMoney($order['totalKopecks']),true,true);
+            $write(13,100,$y+96,'Учебная сумма; отдельное начисление НДС не предусмотрено.');
             $pending=array_values(array_filter($order['items'],static fn($i)=>$i['status']!=='matched'));
             $notes=[];
             if(count($pending)===1){$i=$pending[0];$notes[]='Позиция '.$i['id'].': '.$i['clientName'].', '.$i['quantity'].' '.$i['unit'].' — ожидает подбора, в счёт не включена.';}
             elseif(count($pending)>1)$notes[]='Ожидают подбора и не включены в счёт позиции: '.implode(', ',array_column($pending,'id')).'.';
             $notes[]='Включено подобранных позиций: '.count($items).' из '.$order['totalCount'].'. Сроки отгрузки указаны в кабинете покупателя.';
-            $noteY=$y+143;
+            $noteY=$y+145;
             foreach($notes as $note){
-                foreach($wrap($note,1040,13) as $line){$write(13,98,$noteY,$line);$noteY+=21;}
+                foreach($wrap($note,1040,13) as $line){$write(13,100,$noteY,$line);$noteY+=23;}
                 $noteY+=12;
             }
         }
         $write(13,88,1701,'Учебный документ / Вымышленные реквизиты / Не для реальных платежей',false,false,$muted);
         $write(13,1152,1701,(string)($page+1),false,true,$muted);
-        ob_start();imagejpeg($im,null,96);$jpeg=ob_get_clean();
+        ob_start();imagejpeg($im,null,93);$jpeg=ob_get_clean();
         if(!is_string($jpeg)||$jpeg==='')throw new RuntimeException('Invoice page rendering failed');
         $id=3+$page*3;$img=$id+1;$stream=$id+2;$kids[]="$id 0 R";
         $obj[$id]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /P $img 0 R >> >> /Contents $stream 0 R >>";
-        $obj[$img]='<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '.strlen($jpeg)." >>\nstream\n".$jpeg."\nendstream";
+        $obj[$img]='<< /Type /XObject /Subtype /Image /Width 2480 /Height 3508 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '.strlen($jpeg)." >>\nstream\n".$jpeg."\nendstream";
         $cmd="q 595 0 0 842 0 0 cm /P Do Q\n";
         $obj[$stream]='<< /Length '.strlen($cmd)." >>\nstream\n".$cmd."endstream";
     }
