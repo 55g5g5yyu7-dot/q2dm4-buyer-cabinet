@@ -41,7 +41,7 @@ function session(): void {
     ini_set('session.use_only_cookies','1');
     session_name('Q2DM4SELLER');
     $secure=!(PHP_SAPI==='cli-server' && config()['origin']==='http://127.0.0.1:8080');
-    session_set_cookie_params(['path'=>'/q2dm4/','secure'=>$secure,'httponly'=>true,'samesite'=>'Strict']);
+    session_set_cookie_params(['path'=>PHP_SAPI==='cli-server'?'/':'/q2dm4/','secure'=>$secure,'httponly'=>true,'samesite'=>'Strict']);
     session_start();
     $_SESSION['csrf']??=bin2hex(random_bytes(32));
 }
@@ -69,7 +69,7 @@ function throttle(): void {
     $s->execute([$key,$bucket]);
     if((int)$s->fetchColumn()>8)fail(429,'Слишком много попыток. Попробуйте через несколько минут.');
 }
-function current(): array {
+function cabinetRow(): array {
     $s=db()->query('SELECT revision,stage,items,payment,updated_at FROM cabinet WHERE id=1');
     $r=$s->fetch();
     if(!$r)throw new RuntimeException('No demo row');
@@ -86,7 +86,7 @@ function invoiceMatches(array $original,array $items): bool {
 }
 function view(bool $seller): array {
     $orig=source();
-    $r=current();
+    $r=cabinetRow();
     $items=$r['items'];
     $matches=invoiceMatches($orig['items'],$items);
     if(!$seller && array_search($r['stage'],STAGES,true)<2){
