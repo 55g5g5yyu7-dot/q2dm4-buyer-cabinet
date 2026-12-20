@@ -19,3 +19,18 @@ export function viewAt(order,id){
   const items=step<2?order.items.map(({id,clientName,quantity,unit})=>({id,clientName,quantity,unit,status:'pending'})):order.items;
   return {step,stage:stages[step],items,summary:summarize(items),canDownload:step===stages.length-1};
 }
+
+// A group describes the supplier's estimate, not a promised shipment.
+export function offerBreakdown(items){
+  const buckets=new Map();
+  const waiting=[];
+  for(const item of items){
+    if(item.status!=='matched'){waiting.push(item);continue;}
+    const eta=item.shippingEta?.trim()||'Без указанного срока';
+    if(!buckets.has(eta))buckets.set(eta,{eta,rows:[],total:0});
+    const group=buckets.get(eta);
+    group.rows.push(item);
+    group.total+=item.lineTotalKopecks;
+  }
+  return {groups:[...buckets.values()],waiting};
+}

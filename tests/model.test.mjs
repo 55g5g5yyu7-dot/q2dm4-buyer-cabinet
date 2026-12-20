@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {stages,viewAt,summarize} from '../assets/model.mjs';
+import {stages,viewAt,summarize,offerBreakdown} from '../assets/model.mjs';
 const read = file => readFile(new URL('../materials/'+file,import.meta.url));
 const order = JSON.parse(await read('order.json'));
 test('nine lines total 131 786 rubles; unquoted line has no money fields',()=>{
@@ -27,4 +27,11 @@ test('the supplied PDF is packaged intact',async()=>{
   const pdf=await read('invoice-demo.pdf');
   assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
   assert.equal(createHash('sha256').update(pdf).digest('hex'),'2ef1a0789df8505bd1e3615409a79b0af3f1978f07ba7931021730a383d8c7fd');
+});
+
+test('shipment estimates split into seven and two rows without counting the pending row',()=>{
+  const {groups,waiting}=offerBreakdown(order.items);
+  assert.deepEqual(groups.map(g=>[g.rows.length,g.total]),[[7,6584400],[2,6594200]]);
+  assert.deepEqual(waiting.map(row=>row.id),[10]);
+  assert.equal(groups.reduce((t,g)=>t+g.total,0),order.totalKopecks);
 });
