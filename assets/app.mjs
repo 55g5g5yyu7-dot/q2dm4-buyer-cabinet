@@ -92,15 +92,17 @@ function init(order,original){
   let activeFilter='all',approving=false,approvalError='';
   function render(){
     const isDemo=mode!=='live';
+    form.hidden=!isDemo;
     buttons.hidden=!isDemo;
-    demoLabel.textContent=isDemo?'Учебное демо · исходные цены':'Рабочая заявка';
-    demoDescription.textContent=isDemo?'Это фиксированный пример. Изменения продавца видны в текущей заявке.':'Здесь отображаются сохранённые изменения продавца.';
+    demoLabel.textContent='Учебное демо · исходные цены';
+    demoDescription.textContent='Это фиксированный пример. Изменения продавца видны в текущей заявке.';
     for(const button of buttons.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
     const data=mode==='live'?order:original;
     const paid=data.paymentStatus==='paid';
     const {step,stage,items,summary,canDownload}=viewAt(data,mode);
     const preview=mode!=='live';
-    const revision=add(el('p',preview?'preview-label':'revision'),el('span','',preview?'Демо · исходные данные':'Рабочая заявка'));
+    const revision=el('p',preview?'preview-label':'revision');
+    if(preview)revision.append(el('span','','Демо · исходные данные'));
     if(!preview){
       const refresh=el('button','text-button','Обновить данные');refresh.type='button';
       refresh.onclick=()=>refreshOrder(true);

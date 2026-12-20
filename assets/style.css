@@ -168,3 +168,5 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 .approval-badge::before{content:"";width:.45rem;height:.45rem;border-radius:50%;background:currentColor;flex:none}
 .approval-badge.approved{background:#e3f2e8;border-color:#b2d4bf;color:#235742}
 .seller-meta .seller-primary{justify-self:start}
+
+.scenario[hidden]{display:none}
