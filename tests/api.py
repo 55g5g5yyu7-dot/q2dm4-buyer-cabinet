@@ -82,8 +82,12 @@ with tempfile.TemporaryDirectory() as state:
         rows[0]['offeredQuantity']=9
         rows[1]['dispatchLead']={'min':None,'max':None,'delay':None,'note':'Может быть от двух до пяти'}
         assert call('save',200,patch)['order']['revision']==5
-        hidden=call('order')['order']
-        assert hidden['items'][0]['quantity']==8 and 'unitPriceKopecks' not in hidden['items'][0]
+        during_matching=call('order')['order']
+        assert during_matching['currentStage']=='matching'
+        assert during_matching['items'][0]['requestedQuantity']==8 and during_matching['items'][0]['offeredQuantity']==9
+        assert during_matching['items'][0]['unitPriceKopecks']==203900
+        assert during_matching['totalKopecks']==13383300
+        pdf(404)
         patch.update(revision=5,stage='review')
         call('save',200,patch)
         buyer=call('order')['order']

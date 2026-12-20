@@ -17,7 +17,7 @@ export function viewAt(order,id){
   const stored=stages.findIndex(s=>s.id===order.currentStage);
   const step=index<0?(stored<0?stages.length-1:stored):index;
   // Early previews expose only facts that would be available at that stage.
-  const items=step<2?order.items.map(({id,clientName,quantity,unit})=>({id,clientName,quantity,unit,status:'pending'})):order.items;
+  const items=id!=='live'&&step<2?order.items.map(({id,clientName,quantity,unit})=>({id,clientName,quantity,unit,status:'pending'})):order.items;
   return {step,stage:stages[step],items,summary:summarize(items),canDownload:step===stages.length-1 && order.invoiceAvailable!==false};
 }
 

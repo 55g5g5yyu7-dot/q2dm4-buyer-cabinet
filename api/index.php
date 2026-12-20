@@ -131,12 +131,6 @@ function view(bool $seller, ?array $r=null): array {
         $item['shippingEta']=leadLabel($item['dispatchLead']);
     }
     unset($item);
-    if(!$seller && in_array($r['stage'],['received','matching'],true)){
-        $items=array_map(static fn(array $item)=>[
-            'id'=>$item['id'],'clientName'=>$item['clientName'],'quantity'=>$item['requestedQuantity'],
-            'requestedQuantity'=>$item['requestedQuantity'],'unit'=>$item['unit'],'status'=>'pending',
-        ],$items);
-    }
     $total=0;$matched=0;
     foreach($items as $item)if($item['status']==='matched'){$total+=$item['lineTotalKopecks'];$matched++;}
     return ['number'=>$orig['number'],'payer'=>$orig['payer'],'invoice'=>$orig['invoice'],'currency'=>'RUB',

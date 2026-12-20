@@ -1,4 +1,4 @@
-import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=7';
+import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=8';
 const root=document.querySelector('#seller');
 const status=document.createElement('p');
 status.className='seller-status';status.setAttribute('role','status');
@@ -94,7 +94,7 @@ function edit(order, savedMessage=''){
     const revising=stage.value==='invoice'&&!invoiceMatches(original,lines.map(row=>({...row,quantity:row.offeredQuantity})));
     const paid=order.paymentStatus==='paid';
     const early=stage.value==='received'||stage.value==='matching';
-    consequence.textContent=paid?'Оплаченные позиции защищены. Чтобы изменить цену или состав, сначала отдельно снимите учебную отметку оплаты.':early?'На этом этапе покупатель видит исходную заявку без цен. Цены появятся на этапе проверки предложения.':revising?'Старый PDF останется неизменным. После сохранения покупатель увидит новую сумму на этапе «Предложение на проверке».':'Оригинал счёта доступен покупателю только на этапе «Счёт готов» и при совпадении состава и цен.';
+    consequence.textContent=paid?'Оплаченные позиции защищены. Чтобы изменить цену или состав, сначала отдельно снимите учебную отметку оплаты.':early?'Сохранённые цены сразу видны покупателю. Пока идёт подбор, итог предварительный.':revising?'Старый PDF останется неизменным. После сохранения покупатель увидит новую сумму на этапе «Предложение на проверке».':'Оригинал счёта доступен покупателю только на этапе «Счёт готов» и при совпадении состава и цен.';
     consequence.classList.toggle('warning',revising);
     submit.textContent=revising?'Сохранить и отправить на проверку':'Сохранить заявку';
     lines.forEach((row,i)=>{
@@ -144,7 +144,7 @@ function edit(order, savedMessage=''){
     try{
       const {order:saved}=await api('save',{revision:order.revision,stage:stage.value,payment:payment.value,items,reviseInvoice});
       const early=saved.currentStage==='received'||saved.currentStage==='matching';
-      const message='Сохранено · версия '+saved.revision+'. '+(early?'Цены пока видны только продавцу.':reviseInvoice?'Покупатель видит новое предложение. Старый счёт скрыт.':'Покупатель видит актуальное предложение.');
+      const message='Сохранено · версия '+saved.revision+'. '+(early?'Покупатель видит сохранённые цены; итог предварительный.':reviseInvoice?'Покупатель видит новое предложение. Старый счёт скрыт.':'Покупатель видит актуальное предложение.');
       edit(saved,message);
       root.querySelector('.save-notice')?.focus({preventScroll:true});
     }catch(e){

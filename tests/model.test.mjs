@@ -48,3 +48,11 @@ test('seller accepts Russian money format and detects a price change to the invo
   edit[0].unitPriceKopecks++;
   assert.ok(!invoiceMatches(order.items,edit));
 });
+
+test('live prices stay visible during matching without showing the invoice',()=>{
+  const stored={...order,currentStage:'matching',invoiceAvailable:false};
+  const live=viewAt(stored,'live');
+  assert.equal(live.summary.total,13178600);
+  assert.equal(live.canDownload,false);
+  assert.equal(viewAt(order,'matching').summary.total,0);
+});

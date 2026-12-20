@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=7';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=8';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -127,7 +127,7 @@ function init(order,original){
       for(const b of [...filters.children,...shortcuts]) b.setAttribute('aria-pressed',String(b.dataset.key===activeFilter));
       filterTitle.textContent=label+' · '+rows.length+' из '+items.length;
       status.textContent=filterTitle.textContent;
-      results.replaceChildren(rows.length?positions(rows,step>=2):el('p','empty','В этой группе пока нет позиций.'));
+      results.replaceChildren(rows.length?positions(rows,step>=2||(!preview&&summary.matched>0)):el('p','empty','В этой группе пока нет позиций.'));
       if(fromShortcut)filterTitle.focus();
     }
     for(const [key,txt] of [['all','Все'],['matched','Подобраны · '+summary.matched],['pending','Ожидают · '+summary.pending]]){
@@ -160,7 +160,7 @@ function init(order,original){
       definitions([['Организация',payer.name],['ИНН',payer.inn],['КПП',payer.kpp],['Адрес',payer.address],['Почта',payer.email]]),
       el('p','muted',payer.note));
     details.open=true;
-    if(mode==='live' && step<2) visuals.unshift(el('p','pending-note','Цены появятся, когда продавец переведёт заявку на проверку предложения.'));
+    if(!preview && step<2 && summary.matched) visuals.unshift(el('p','pending-note','Показаны сохранённые цены по уже подобранным позициям. Подбор ещё не завершён; итог может измениться.'));
     if(mode==='live' && step===2) visuals.unshift(el('p','pending-note','Обновлённое предложение. Актуальный счёт ещё не выставлен.')); 
 
     const tabs=add(el('nav','jump-links'),link('К позициям','#positions'),link('К реквизитам','#payer'));
