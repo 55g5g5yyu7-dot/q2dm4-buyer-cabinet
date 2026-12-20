@@ -217,34 +217,87 @@ function renderInvoice(array $order): string {
         if(is_readable($p)){$font=$p;break;}
     if(!$font||!function_exists('imagettftext'))throw new RuntimeException('Invoice font or PHP GD unavailable');
     $items=array_values(array_filter($order['items'],static fn($i)=>$i['status']==='matched'));
-    $pages=array_chunk($items,4);$obj=[1=>'<< /Type /Catalog /Pages 2 0 R >>'];$kids=[];
+    $bold=dirname($font).'/DejaVuSans-Bold.ttf';
+    if(!is_readable($bold))$bold=$font;
+    $width=static function(int $size,string $text,string $face): int {
+        $box=imagettfbbox($size,0,$face,$text);
+        return $box[2]-$box[0];
+    };
+    $wrap=static function(string $text,int $max,int $size)use($width,$font):array {
+        $lines=[];$line='';
+        foreach(preg_split('/\s+/u',trim($text),-1,PREG_SPLIT_NO_EMPTY) as $word){
+            $next=$line===''?$word:$line.' '.$word;
+            if($width($size,$next,$font)<=$max){$line=$next;continue;}
+            if($line!==''){$lines[]=$line;$line='';}
+            foreach(preg_split('//u',$word,-1,PREG_SPLIT_NO_EMPTY) as $char){
+                if($line!==''&&$width($size,$line.$char,$font)>$max){$lines[]=$line;$line='';}
+                $line.=$char;
+            }
+        }
+        if($line!=='')$lines[]=$line;
+        return $lines;
+    };
+    $pages=[[]];$pageHeight=0;
+    foreach($items as $item){
+        $names=$wrap($item['supplierName'],487,13);
+        $height=max(56,24+count($names)*22);
+        if($pageHeight+$height>780){$pages[]=[];$pageHeight=0;}
+        $pages[array_key_last($pages)][]=[$item,$names,$height];
+        $pageHeight+=$height;
+    }
+    $money=static fn(int $k):string=>substr(invoiceMoney($k),0,-strlen(' руб.'));
+    $obj=[1=>'<< /Type /Catalog /Pages 2 0 R >>'];$kids=[];
     foreach($pages as $page=>$rows){
         $im=imagecreatetruecolor(1240,1754);
-        $white=imagecolorallocate($im,255,255,255);$ink=imagecolorallocate($im,26,46,39);
-        $rule=imagecolorallocate($im,211,222,215);imagefill($im,0,0,$white);
-        $write=static function(int $size,int $y,string $s)use($im,$font,$ink):void {
-            imagettftext($im,$size,0,70,$y,$ink,$font,$s);
+        $white=imagecolorallocate($im,255,255,255);$ink=imagecolorallocate($im,24,43,69);
+        $rule=imagecolorallocate($im,207,217,231);$header=imagecolorallocate($im,232,237,243);
+        $amber=imagecolorallocate($im,253,242,216);$amberBorder=imagecolorallocate($im,242,173,77);
+        $muted=imagecolorallocate($im,104,125,151);
+        imagefill($im,0,0,$white);
+        $write=static function(int $size,int $x,int $y,string $s,bool $strong=false,bool $right=false,?int $color=null)use($im,$font,$bold,$ink,$width):void {
+            $face=$strong?$bold:$font;
+            if($right)$x-=$width($size,$s,$face);
+            imagettftext($im,$size,0,$x,$y,$color??$ink,$face,$s);
         };
-        $write(32,98,'Учебный счёт '.$order['invoice']['number']);
-        $write(19,145,'Заявка №'.$order['number'].' · Не для оплаты');
-        $write(18,187,'Покупатель: '.$order['payer']['name'].' · ИНН '.$order['payer']['inn']);
-        $write(17,220,$order['payer']['address'].' · КПП '.$order['payer']['kpp']);
-        $y=300;
-        foreach($rows as $item){
-            imageline($im,70,$y-34,1170,$y-34,$rule);
-            $part='';
-            foreach(preg_split('//u',$item['id'].'. '.$item['supplierName'],-1,PREG_SPLIT_NO_EMPTY) as $char){
-                $next=$part.$char;$box=imagettfbbox(19,0,$font,$next);
-                if($part!==''&&$box[2]-$box[0]>1080){$write(19,$y,$part);$y+=32;$part=$char;}else $part=$next;
-            }
-            if($part!==''){$write(19,$y,$part);$y+=35;}
-            if($item['supplierSku']){$write(15,$y,'Артикул: '.$item['supplierSku']);$y+=29;}
-            $write(17,$y,$item['quantity'].' '.$item['unit'].' × '.invoiceMoney($item['unitPriceKopecks']).' = '.invoiceMoney($item['lineTotalKopecks']));
-            $y+=71;
+        $write(32,98,126,'УЧЕБНЫЙ СЧЁТ',true);
+        $write(14,98,169,$order['invoice']['number'].' / Заявка №'.$order['number'],true);
+        imagefilledrectangle($im,88,203,1152,274,$amber);
+        imagerectangle($im,88,203,1152,274,$amberBorder);
+        $write(14,109,244,'ВЫМЫШЛЕННЫЕ ДАННЫЕ. НЕ ДЛЯ РЕАЛЬНЫХ ПЛАТЕЖЕЙ.',true);
+        $write(14,98,320,'Поставщик: ООО Учебный поставщик (вымышленная организация).');
+        $write(14,98,347,'Плательщик: '.$order['payer']['name']);
+        $write(14,98,374,'Тестовые ИНН '.$order['payer']['inn'].' / КПП '.$order['payer']['kpp']);
+        $write(14,98,401,$order['payer']['address'].' / '.$order['payer']['email']);
+        $write(14,98,428,'Банковские реквизиты не указаны: документ учебный.');
+        imagefilledrectangle($im,88,469,1152,528,$header);
+        foreach([[103,'№'],[151,'Товар поставщика'],[660,'Кол-во'],[758,'Цена, руб.'],[940,'Сумма, руб.']] as [$x,$title])
+            $write(14,$x,505,$title,true);
+        $y=528;
+        foreach($rows as [$item,$names,$height]){
+            $baseline=$y+31;
+            $write(13,103,$baseline,(string)$item['id']);
+            foreach($names as $n=>$name)$write(13,151,$baseline+$n*22,$name);
+            $write(13,660,$baseline,$item['quantity'].' '.$item['unit']);
+            $write(13,896,$baseline,$money($item['unitPriceKopecks']),false,true);
+            $write(13,1128,$baseline,$money($item['lineTotalKopecks']),false,true);
+            $y+=$height;imageline($im,88,$y,1152,$y,$rule);
         }
-        $write(23,1580,'Итого: '.invoiceMoney($order['totalKopecks']).' · позиций: '.count($items).' из '.$order['totalCount']);
-        $write(16,1630,'Включены только подобранные позиции. Документ демонстрационный.');
-        $write(16,1685,'Страница '.($page+1).' из '.count($pages));
+        if($page===count($pages)-1){
+            $write(25,1139,$y+65,'Итого к оплате: '.invoiceMoney($order['totalKopecks']),true,true);
+            $write(13,98,$y+97,'Учебная сумма; отдельное начисление НДС не предусмотрено.');
+            $pending=array_values(array_filter($order['items'],static fn($i)=>$i['status']!=='matched'));
+            $notes=[];
+            if(count($pending)===1){$i=$pending[0];$notes[]='Позиция '.$i['id'].': '.$i['clientName'].', '.$i['quantity'].' '.$i['unit'].' — ожидает подбора, в счёт не включена.';}
+            elseif(count($pending)>1)$notes[]='Ожидают подбора и не включены в счёт позиции: '.implode(', ',array_column($pending,'id')).'.';
+            $notes[]='Включено подобранных позиций: '.count($items).' из '.$order['totalCount'].'. Сроки отгрузки указаны в кабинете покупателя.';
+            $noteY=$y+143;
+            foreach($notes as $note){
+                foreach($wrap($note,1040,13) as $line){$write(13,98,$noteY,$line);$noteY+=21;}
+                $noteY+=12;
+            }
+        }
+        $write(13,88,1701,'Учебный документ / Вымышленные реквизиты / Не для реальных платежей',false,false,$muted);
+        $write(13,1152,1701,(string)($page+1),false,true,$muted);
         ob_start();imagejpeg($im,null,86);$jpeg=ob_get_clean();
         if(!is_string($jpeg)||$jpeg==='')throw new RuntimeException('Invoice page rendering failed');
         $id=3+$page*3;$img=$id+1;$stream=$id+2;$kids[]="$id 0 R";
