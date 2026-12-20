@@ -127,6 +127,7 @@ function init(order,original){
   let activeFilter='all',approving=false,approvalError='',deskQuery='';
   function render(){
     body.dataset.layout=layout;
+    document.body.dataset.buyerTemplate=layout;
     for(const button of layoutButtons)button.setAttribute('aria-pressed',String(button.dataset.layout===layout));
     const isDemo=mode!=='live';
     form.hidden=!isDemo;

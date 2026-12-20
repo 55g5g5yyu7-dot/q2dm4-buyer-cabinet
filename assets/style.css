@@ -252,3 +252,15 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 @media(max-width:920px){.product-deck{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:800px){.layout-control{order:3;flex:1 0 100%;min-width:0;gap:.4rem}.layout-control .layout-switcher{flex:1 1 auto;min-width:0}.flow-work{grid-template-columns:1fr}}
 @media(max-width:560px){.product-deck{grid-template-columns:1fr}.desk-search{width:100%}.layout-button{font-size:.71rem}.buyer-layout{margin-top:.8rem}}
+
+/* Page-level backgrounds stay subtle behind content, distinct in the gutters. */
+body[data-buyer-template=flow]{background-color:#e8f0fb;background-image:radial-gradient(ellipse at 22% 4%,#d7e7ff 0%,transparent 58%),repeating-linear-gradient(122deg,transparent 0 32px,#b5c9e54a 32px 33px,transparent 33px 66px);background-attachment:fixed}
+body[data-buyer-template=flow] .top{background:#e7effd;border-bottom-color:#bdcfe8}
+body[data-buyer-template=flow] .layout-switcher{border-color:#bdd0ea}.top:has(.layout-button[data-layout=flow][aria-pressed=true]) .layout-button[aria-pressed=true]{background:#224883}
+body[data-buyer-template=desk]{background-color:#f3e9df;background-image:linear-gradient(#8c5d461a 1px,transparent 1px),linear-gradient(90deg,#8c5d461a 1px,transparent 1px);background-size:23px 23px;background-attachment:fixed}
+body[data-buyer-template=desk] .top{background:#f8eee4;border-bottom-color:#dbc4b4}
+body[data-buyer-template=desk] .layout-switcher{border-color:#dbc4b4}.top:has(.layout-button[data-layout=desk][aria-pressed=true]) .layout-button[aria-pressed=true]{background:#803d29}
+body[data-buyer-template=cards]{background-color:#f0e8fc;background-image:radial-gradient(ellipse at 4% 13%,#d8bdf6 0%,transparent 42%),radial-gradient(ellipse at 97% 34%,#f8cfdf 0%,transparent 47%),radial-gradient(ellipse at 45% 92%,#ffe0e9 0%,transparent 42%);background-attachment:fixed}
+body[data-buyer-template=cards] .top{background:#f5eafb;border-bottom-color:#dcccF0}
+body[data-buyer-template=cards] .layout-switcher{border-color:#dcccF0}.top:has(.layout-button[data-layout=cards][aria-pressed=true]) .layout-button[aria-pressed=true]{background:#4d2d80}
+@media print{body[data-buyer-template]{background:white}}
