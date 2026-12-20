@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {stages,viewAt,summarize,offerBreakdown} from '../assets/model.mjs';
+import {stages,viewAt,summarize,offerBreakdown,parseRubles,invoiceMatches} from '../assets/model.mjs';
 const read = file => readFile(new URL('../materials/'+file,import.meta.url));
 const order = JSON.parse(await read('order.json'));
 test('nine lines total 131 786 rubles; unquoted line has no money fields',()=>{
@@ -34,4 +34,17 @@ test('shipment estimates split into seven and two rows without counting the pend
   assert.deepEqual(groups.map(g=>[g.rows.length,g.total]),[[7,6584400],[2,6594200]]);
   assert.deepEqual(waiting.map(row=>row.id),[10]);
   assert.equal(groups.reduce((t,g)=>t+g.total,0),order.totalKopecks);
+});
+
+test('seller accepts Russian money format and detects a price change to the invoice',()=>{
+  assert.equal(parseRubles('2 038,50'),203850);
+  assert.equal(parseRubles('2038.50'),203850);
+  assert.equal(parseRubles('0'),0);
+  assert.equal(parseRubles(''),null);
+  assert.ok(Number.isNaN(parseRubles('2,345')));
+  const edit=structuredClone(order.items);
+  edit[0].shippingEta='Уточняется';
+  assert.ok(invoiceMatches(order.items,edit));
+  edit[0].unitPriceKopecks++;
+  assert.ok(!invoiceMatches(order.items,edit));
 });

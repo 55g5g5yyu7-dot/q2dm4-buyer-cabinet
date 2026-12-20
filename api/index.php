@@ -129,7 +129,11 @@ function saveOrder(array $input): array {
         $items[]=$item;
     }
     $matches=invoiceMatches($original,$items);
-    if($stage===DEFAULT_STAGE&&!$matches)fail(422,'Исходный PDF не соответствует предложению. Выберите «Предложение на проверке».');
+    if($stage===DEFAULT_STAGE&&!$matches){
+        if(($input['reviseInvoice']??false)!==true)fail(422,'Подтвердите перевод предложения на проверку.');
+        if($payment==='paid')fail(422,'Оплаченный учебный счёт нельзя заменить изменением цены.');
+        $stage='review';
+    }
     if($payment==='paid'&&$stage!==DEFAULT_STAGE)fail(422,'Статус оплаты меняется только на этапе со счётом.');
     $now=gmdate('c');
     $q=db()->prepare('UPDATE cabinet SET revision=revision+1,stage=?,items=?,payment=?,updated_at=? WHERE id=1 AND revision=?');

@@ -45,8 +45,9 @@ with tempfile.TemporaryDirectory() as state:
         rows[0]['unitPriceKopecks']+=100
         patch={'revision':1,'stage':'invoice','payment':'unpaid','items':rows}
         call('save',422,patch)
-        patch['stage']='review'
-        assert call('save',200,patch)['order']['revision']==2
+        patch['reviseInvoice']=True
+        result=call('save',200,patch)['order']
+        assert result['revision']==2 and result['currentStage']=='review'
         assert call('order')['order']['totalKopecks']==13179400
         assert not call('order')['order']['invoiceAvailable']
         call('save',409,patch)

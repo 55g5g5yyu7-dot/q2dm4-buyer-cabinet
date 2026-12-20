@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=3';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=4';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -140,6 +140,7 @@ function init(order,original){
       definitions([['Организация',payer.name],['ИНН',payer.inn],['КПП',payer.kpp],['Адрес',payer.address],['Почта',payer.email]]),
       el('p','muted',payer.note));
     details.open=true;
+    if(selector.value==='live' && step===2) visuals.unshift(el('p','pending-note','Обновлённое предложение. Актуальный счёт ещё не выставлен.')); 
     if(selector.value!=='live') visuals.unshift(el('p','pending-note','Демонстрация исходного сценария. Данные продавца видны в режиме «Текущая заявка».'));
     const tabs=add(el('nav','jump-links'),link('К позициям','#positions'),link('К реквизитам','#payer'));
     tabs.setAttribute('aria-label','Разделы заявки');

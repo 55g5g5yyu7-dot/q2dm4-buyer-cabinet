@@ -35,3 +35,18 @@ export function offerBreakdown(items){
   }
   return {groups:[...buckets.values()],waiting};
 }
+
+export function parseRubles(value){
+  const clean=value.trim().replace(/[ \u00a0\u202f]/g,'').replace(',','.');
+  if(clean==='')return null;
+  if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(clean))return NaN;
+  const [rub,kop='']=clean.split('.');
+  const amount=Number(rub)*100+Number(kop.padEnd(2,'0'));
+  return amount<=100000000?amount:NaN;
+}
+// A price change, or any change to the invoiced lines, invalidates the original PDF.
+export function invoiceMatches(original,draft){
+  const fields=['id','supplierName','supplierSku','quantity','unitPriceKopecks'];
+  const signature=rows=>rows.filter(row=>row.supplierName).map(row=>fields.map(key=>row[key]||((key==='supplierSku')?null:row[key])));
+  return JSON.stringify(signature(original))===JSON.stringify(signature(draft));
+}
