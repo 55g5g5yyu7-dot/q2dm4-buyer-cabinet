@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=8';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=9';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -61,9 +61,16 @@ function positions(items, hasOffer){
 }
 function init(order,original){
   const form=el('nav','scenario');form.setAttribute('aria-label','Режим и этапы просмотра');
-  const bar=add(el('div','scenario-caption'),el('strong','','Режим просмотра'),el('small','','Кнопки 1–4 показывают исходный пример, а не правки продавца'));
+  const demoLabel=el('strong');
+  const demoDescription=el('small');
+  const bar=add(el('div','scenario-caption'),demoLabel,demoDescription);
   const buttons=el('div','scenario-buttons');
-  const requested=new URLSearchParams(location.search).get('stage');
+  const initialUrl=new URL(location.href);
+  const requested=initialUrl.searchParams.get('demo');
+  if(initialUrl.searchParams.has('stage')){
+    initialUrl.searchParams.delete('stage');
+    history.replaceState(null,'',initialUrl);
+  }
   let mode=stages.some(s=>s.id===requested)?requested:'live';
   const optionsForMode=[['live','Текущая заявка'],['received','1. Принята'],['matching','2. Подбор'],['review','3. Проверка'],['invoice','4. Счёт']];
   for(const [key,label] of optionsForMode){
@@ -71,19 +78,25 @@ function init(order,original){
     button.onclick=()=>{
       mode=key;activeFilter='all';
       const url=new URL(location.href);
-      if(mode==='live')url.searchParams.delete('stage');else url.searchParams.set('stage',mode);
+      if(mode==='live')url.searchParams.delete('demo');else url.searchParams.set('demo',mode);
       url.hash='';history.replaceState(null,'',url);render();
       if(mode==='live')refreshOrder(true);
     };
     buttons.append(button);
   }
-  add(form,bar,buttons);
+  const showDemo=el('button','filter','Открыть учебное демо');showDemo.type='button';
+  showDemo.onclick=()=>buttons.querySelector('[data-mode="invoice"]').click();
+  add(form,bar,buttons,showDemo);
   const body=el('div');
   const live=el('p','sr-only');live.setAttribute('role','status');
   add(main,form,live,body);document.querySelector('#load')?.remove();
 
   let activeFilter='all';
   function render(){
+    const isDemo=mode!=='live';
+    buttons.hidden=!isDemo;showDemo.hidden=isDemo;
+    demoLabel.textContent=isDemo?'Учебное демо · исходные цены':'Рабочая заявка';
+    demoDescription.textContent=isDemo?'Это фиксированный пример. Изменения продавца видны в текущей заявке.':'Здесь отображаются сохранённые изменения продавца.';
     for(const button of buttons.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
     const data=mode==='live'?order:original;
     const paid=data.paymentStatus==='paid';
@@ -194,7 +207,8 @@ function init(order,original){
     }finally{loading=false;}
   }
   document.addEventListener('visibilitychange',()=>refreshOrder());
-  window.setInterval(()=>{if(!body.contains(document.activeElement))refreshOrder();},12000);
+  window.addEventListener('focus',()=>refreshOrder());
+  window.setInterval(()=>refreshOrder(),4000);
   render();
 }
 try {
