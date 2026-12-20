@@ -96,14 +96,47 @@ with tempfile.TemporaryDirectory() as state:
         assert buyer['items'][0]['requestedQuantity']==8 and buyer['items'][0]['offeredQuantity']==9
         assert buyer['items'][1]['shippingEta'] is None and buyer['items'][1]['dispatchLead']['note']=='Может быть от двух до пяти'
         assert buyer['currentStage']=='review'
-        call('issue',409,{'revision':5})
-        issued=call('issue',200,{'revision':6})['order']
+        assert buyer['canApprove']
+        call('issue',422,{'revision':6})
+        call('approve',403,{'revision':6},token='')
+        call('approve',409,{'revision':5})
+        # Separate anonymous buyer session and write token.
+        seller_session=(cookie,csrf)
+        cookie=csrf=''
+        call('session')
+        approved=call('approve',200,{'revision':6})['order']
+        assert approved['buyerApproved'] and approved['revision']==7
+        call('issue',401,{'revision':7})
+        cookie,csrf=seller_session
+        rows[0]['unitPriceKopecks']+=100
+        patch.update(revision=7,stage='review',payment='unpaid')
+        revised=call('save',200,patch)['order']
+        assert revised['revision']==8 and not revised['buyerApproved']
+        call('issue',422,{'revision':8})
+        cookie=csrf=''
+        call('session')
+        call('approve',200,{'revision':8})
+        cookie,csrf=seller_session
+        issued=call('issue',200,{'revision':9})['order']
         assert issued['currentStage']=='invoice' and issued['invoiceAvailable'] and issued['invoice']['number'].startswith('ДЕМО-')
         assert call('order')['order']['invoice']['number']==issued['invoice']['number']
         pdf(200,original=False)
-        patch.update(revision=7,stage='invoice',payment='paid',items=issued['items'])
+        patch.update(revision=10,stage='invoice',payment='paid',items=issued['items'])
         assert call('save',200,patch)['order']['paymentStatus']=='paid'
         pdf(200,original=False)
+        patch.update(revision=11,payment='unpaid')
+        call('save',200,patch)
+        patch.update(revision=12,stage='review')
+        call('save',200,patch)
+        patch.update(revision=13,stage='matching')
+        call('save',200,patch)
+        patch.update(revision=14,stage='received')
+        call('save',200,patch)
+        for action in ('seller','order'):
+            hidden=call(action)['order']
+            assert hidden['totalKopecks']==0 and all('supplierName' not in i for i in hidden['items'])
+        call('save',200,{'revision':15,'stage':'matching','payment':'unpaid','items':[]})
+        assert call('seller')['order']['items'][0]['unitPriceKopecks']==204000
         call('logout',200,{})
         call('seller',401)
         print('PASS: access, CSRF, optimistic locking, buyer sync, invoice versioning')

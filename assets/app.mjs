@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=10';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=12';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -113,7 +113,7 @@ function init(order,original){
     const hero=add(el('section','hero'),
       add(el('div','hero-copy'),el('p','eyebrow','ЗАЯВКА ПОКУПАТЕЛЯ'),el('h1','','Заявка №'+order.number),
         el('p','hero-meta',order.payer.name),revision,el('p','hero-status',step===3?'Счёт готов':stage.title),el('p','description',step===3&&!summary.pending?'Все позиции включены в счёт.':stage.detail),
-        el('p','action',paid&&canDownload?'Оплата отмечена продавцом в демо. Повторно платить не нужно.':stage.action)),
+        el('p','action',paid&&canDownload?'Оплата отмечена продавцом в демо. Повторно платить не нужно.':!preview&&step===2?(data.buyerApproved?'Предложение согласовано. Дождитесь счёта.':'Сверьте позиции и согласуйте предложенные аналоги.'):stage.action)),
       add(el('aside','money-panel'),el('small','',canDownload?'СУММА ПО СЧЁТУ':'СУММА ПОДОБРАННЫХ ПОЗИЦИЙ'),
         el('strong','amount',summary.matched?money(summary.total):'Уточняется'),
         el('p','',summary.matched+' из '+items.length+' позиций подобрано'),
@@ -174,7 +174,36 @@ function init(order,original){
       el('p','muted',payer.note));
     details.open=true;
     if(!preview && step<2 && summary.matched) visuals.unshift(el('p','pending-note','Показаны сохранённые цены по уже подобранным позициям. Подбор ещё не завершён; итог может измениться.'));
-    if(mode==='live' && step===2) visuals.unshift(el('p','pending-note','Обновлённое предложение. Актуальный счёт ещё не выставлен.')); 
+    if(!preview && step===2){
+      const approval=el('section','card approval-card');
+      const message=el('p','muted',data.buyerApproved?'Продавец может выставить счёт на согласованные позиции.':'В согласование входят только подобранные позиции с показанными ценами, количеством и сроками. Ожидающие подбора позиции не включены.');
+      message.setAttribute('role','status');
+      add(approval,el('h2','',data.buyerApproved?'Аналоги согласованы':'Согласование аналогов'),message);
+      if(data.canApprove){
+        const approve=el('button','button','Согласовать аналоги');approve.type='button';
+        approve.onclick=async()=>{
+          approve.disabled=true;
+          try{
+            const session=await fetch('./api/index.php?action=session',{cache:'no-store'});
+            if(!session.ok)throw Error('Не удалось открыть сеанс. Попробуйте ещё раз.');
+            const {csrf}=await session.json();
+            const response=await fetch('./api/index.php?action=approve',{
+              method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+              body:JSON.stringify({revision:data.revision})
+            });
+            const result=await response.json();
+            if(!response.ok){
+              if(response.status===409){await refreshOrder(true);live.textContent='Предложение изменилось. Проверьте его заново.';return;}
+              throw Error(result.error||'Не удалось согласовать предложение.');
+            }
+            if(result.order.revision>=order.revision)order=result.order;
+            render();live.textContent='Аналоги согласованы.';
+          }catch(error){message.textContent=error.message;approve.disabled=false;}
+        };
+        approval.append(approve);
+      }
+      visuals.unshift(approval);
+    }
 
     const tabs=add(el('nav','jump-links'),link('К позициям','#positions'),link('К реквизитам','#payer'));
     tabs.setAttribute('aria-label','Разделы заявки');
@@ -198,7 +227,7 @@ function init(order,original){
       const response=await fetch('./api/index.php?action=order',{cache:'no-store'});
       if(!response.ok)throw new Error('Request failed');
       const {order:next}=await response.json();
-      if(mode==='live'&&next.revision!==order.revision){
+      if(mode==='live'&&next.revision>order.revision){
         order=next;render();live.textContent='Заявка обновлена до версии '+next.revision+'.';
         if(force)body.querySelector('.text-button')?.focus();
       }else if(force){live.textContent='Данные уже актуальны';const btn=body.querySelector('.text-button');if(btn)btn.textContent='Актуально';}

@@ -126,6 +126,9 @@ function view(bool $seller, ?array $r=null): array {
     $r??=cabinetRow();
     $items=$r['items'];
     $matches=invoiceMatches($orig['items'],$items);
+    $approved=($items[0]['buyerApproved']??null)===approvalSignature($items);
+    foreach($items as &$stored)unset($stored['buyerApproved']);
+    unset($stored);
     foreach($items as $i=>&$item){
         $item['requestedQuantity']=$orig['items'][$i]['quantity'];
         $item['offeredQuantity']=$item['status']==='matched'?$item['quantity']:null;
@@ -133,13 +136,20 @@ function view(bool $seller, ?array $r=null): array {
         $item['shippingEta']=leadLabel($item['dispatchLead']);
     }
     unset($item);
+    if($r['stage']==='received'){
+        $items=array_map(static fn(array $i)=>[
+            'id'=>$i['id'],'clientName'=>$i['clientName'],'quantity'=>$i['quantity'],
+            'requestedQuantity'=>$i['quantity'],'unit'=>$i['unit'],'status'=>'pending',
+        ],$orig['items']);
+    }
     $total=0;$matched=0;
     foreach($items as $item)if($item['status']==='matched'){$total+=$item['lineTotalKopecks'];$matched++;}
     return ['number'=>$orig['number'],'payer'=>$orig['payer'],'invoice'=>$matches?$orig['invoice']:['number'=>'ДЕМО-'.$orig['number'].'-'.substr(hash('sha256',json_encode(invoiceLines($items),JSON_THROW_ON_ERROR)),0,8)],'currency'=>'RUB',
         'items'=>$items,'totalKopecks'=>$total,'processedCount'=>$matched,'totalCount'=>count($items),
         'paymentStatus'=>$r['payment'],'currentStage'=>$r['stage'],'revision'=>(int)$r['revision'],'updatedAt'=>$r['updated_at'],
-        'invoiceAvailable'=>$r['stage']===DEFAULT_STAGE,
-        ...($seller?['allowedStages'=>allowedStages($r,$matches),'matchesOriginalInvoice'=>$matches,'canIssueInvoice'=>$r['stage']==='review'&&$matched>0]:[])];
+        'invoiceAvailable'=>$r['stage']===DEFAULT_STAGE,'buyerApproved'=>$approved,
+        'canApprove'=>$r['stage']==='review'&&$matched>0&&!$approved,
+        ...($seller?['allowedStages'=>allowedStages($r,$matches),'matchesOriginalInvoice'=>$matches,'canIssueInvoice'=>$r['stage']==='review'&&$matched>0&&$approved]:[])];
 }
 function clean(mixed $text,int $limit): string {
     if(!is_string($text))fail(422,'Проверьте текстовые поля.');
@@ -153,6 +163,11 @@ function saveOrder(array $input): array {
     if(!in_array($stage,STAGES,true)||!in_array($payment,['unpaid','paid'],true)||!is_int($revision))fail(422,'Проверьте этап, оплату и версию заявки.');
     $saved=cabinetRow();
     if((int)$saved['revision']!==$revision)fail(409,'Заявка уже изменена в другой вкладке. Загрузите свежую версию.');
+    if($saved['stage']==='received'){
+        if(!in_array($stage,['received','matching'],true)||$payment!=='unpaid')fail(422,'Сначала начните подбор товаров.');
+        $items=$saved['items'];unset($items[0]['buyerApproved']);
+        return persistOrder($saved,$stage,$items,'unpaid');
+    }
     $received=$input['items']??null;
     if(!is_array($received)||!array_is_list($received)||count($received)!==count($original))fail(422,'Сохраняйте все исходные строки заявки.');
     $items=[];
@@ -177,10 +192,10 @@ function saveOrder(array $input): array {
     }
     $matches=invoiceMatches($original,$items);
     if($saved['payment']==='paid'){
-        if($stage!==DEFAULT_STAGE||!invoiceMatches($saved['items'],$items))
+        if($stage!==DEFAULT_STAGE||approvalSignature($saved['items'])!==approvalSignature($items))
             fail(422,'Сначала отдельно снимите учебную отметку оплаты, не меняя этап и позиции счёта.');
     }
-    if($stage===DEFAULT_STAGE&&!invoiceMatches($saved['items'],$items)){
+    if($stage===DEFAULT_STAGE&&approvalSignature($saved['items'])!==approvalSignature($items)){
         if($saved['stage']!==DEFAULT_STAGE||($input['reviseInvoice']??false)!==true||$payment==='paid')
             fail(422,'Исходный счёт не совпадает с предложением. Оставьте заявку на проверке.');
         $stage='review';
@@ -188,17 +203,38 @@ function saveOrder(array $input): array {
     if(!in_array($stage,allowedStages($saved,$matches),true))fail(422,'Переход недоступен с текущего этапа.');
     if($payment==='paid'&&($saved['stage']!==DEFAULT_STAGE||$stage!==DEFAULT_STAGE))
         fail(422,'Сначала выставьте счёт, затем отдельно отметьте оплату.');
+    if(in_array($stage,['review','invoice'],true)&&in_array($saved['stage'],['review','invoice'],true)
+        &&($saved['items'][0]['buyerApproved']??null)===approvalSignature($items))
+        $items[0]['buyerApproved']=$saved['items'][0]['buyerApproved'];
+    return persistOrder($saved,$stage,$items,$payment);
+}
+function approvalSignature(array $items): string {
+    $lead=[];
+    foreach($items as $item)if($item['status']==='matched'){
+        $d=leadFrom($item);$lead[]=[$d['min'],$d['max'],$d['note']];
+    }
+    return hash('sha256',json_encode([invoiceLines($items),$lead],JSON_THROW_ON_ERROR));
+}
+function approveOffer(array $input): array {
+    $row=cabinetRow();
+    if(($input['revision']??null)!==(int)$row['revision'])fail(409,'Предложение обновилось. Проверьте новые позиции перед согласованием.');
+    if(!view(false,$row)['canApprove'])fail(422,'Согласование сейчас недоступно.');
+    $items=$row['items'];$items[0]['buyerApproved']=approvalSignature($items);
+    return persistOrder($row,'review',$items,$row['payment'],false);
+}
+function persistOrder(array $saved,string $stage,array $items,string $payment,bool $seller=true): array {
+    $revision=(int)$saved['revision'];
     $now=gmdate('c');
     $q=db()->prepare('UPDATE cabinet SET revision=revision+1,stage=?,items=?,payment=?,updated_at=? WHERE id=1 AND revision=?');
     $q->execute([$stage,json_encode($items,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$payment,$now,$revision]);
     if(!$q->rowCount())fail(409,'Заявка уже изменена в другой вкладке. Загрузите свежую версию.');
-    return view(true,['revision'=>$revision+1,'stage'=>$stage,'items'=>$items,'payment'=>$payment,'updated_at'=>$now]);
+    return view($seller,['revision'=>$revision+1,'stage'=>$stage,'items'=>$items,'payment'=>$payment,'updated_at'=>$now]);
 }
 function issueInvoice(array $input): array {
     $saved=cabinetRow();
     if(($input['revision']??null)!==(int)$saved['revision'])fail(409,'Заявка изменилась. Загрузите свежую версию.');
     $order=view(true,$saved);
-    if(!$order['canIssueInvoice'])fail(422,'Нужно сохранённое предложение на проверке и хотя бы одна подобранная позиция.');
+    if(!$order['canIssueInvoice'])fail(422,'Сначала покупатель должен согласовать актуальное предложение.');
     if(!$order['matchesOriginalInvoice'])renderInvoice($order);
     $now=gmdate('c');
     $q=db()->prepare("UPDATE cabinet SET stage='invoice',revision=revision+1,updated_at=? WHERE id=1 AND revision=? AND stage='review'");
@@ -349,6 +385,7 @@ try {
         $_SESSION=['seller'=>true,'expires'=>time()+7200,'csrf'=>bin2hex(random_bytes(32))];
         reply(200,['signedIn'=>true,'csrf'=>$_SESSION['csrf']]);
     }
+    if($action==='approve')reply(200,['order'=>approveOffer($payload)]);
     if(!signedIn())fail(401,'Войдите как продавец.');
     if($action==='logout'){
         $_SESSION=[];session_regenerate_id(true);

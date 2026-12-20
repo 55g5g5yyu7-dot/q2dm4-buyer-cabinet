@@ -154,3 +154,7 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 .seller-step:not(:disabled):hover{border-color:#4b7b68}
 .seller-meta>.seller-consequence{margin:.2rem 0 .65rem}
 @media(max-width:760px){.seller-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.received-item{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.75rem 0;border-bottom:1px solid var(--line)}
+.received-item:last-child{border-bottom:0}.received-item span{flex:none}
+.approval-card{padding:1rem;margin-bottom:1rem}.approval-card p{margin:.35rem 0 .55rem}
