@@ -45,9 +45,6 @@ function session(): void {
     session_start();
     $_SESSION['csrf']??=bin2hex(random_bytes(32));
 }
-function signedIn(): bool {
-    return ($_SESSION['seller']??false)===true && (int)($_SESSION['expires']??0)>time();
-}
 function body(): array {
     if(!str_starts_with($_SERVER['CONTENT_TYPE']??'','application/json'))fail(415,'Ожидается JSON.');
     $raw=file_get_contents('php://input',false,null,0,24577);
@@ -60,14 +57,6 @@ function body(): array {
 function verifyWrite(): void {
     if(($_SERVER['HTTP_ORIGIN']??'')!==config()['origin']||
        !hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))fail(403,'Обновите страницу и попробуйте снова.');
-}
-function throttle(): void {
-    $bucket=intdiv(time(),600);
-    $key=hash('sha256',$_SERVER['REMOTE_ADDR']??'unknown');
-    $purge=db()->prepare('DELETE FROM attempts WHERE bucket < ?');$purge->execute([$bucket-2]);
-    $s=db()->prepare('INSERT INTO attempts(k,bucket,n) VALUES(?,?,1) ON CONFLICT(k,bucket) DO UPDATE SET n=n+1 RETURNING n');
-    $s->execute([$key,$bucket]);
-    if((int)$s->fetchColumn()>8)fail(429,'Слишком много попыток. Попробуйте через несколько минут.');
 }
 function cabinetRow(): array {
     $s=db()->query('SELECT revision,stage,items,payment,updated_at FROM cabinet WHERE id=1');
@@ -369,28 +358,14 @@ try {
         exit;
     }
     session();
-    if($method==='GET'&&$action==='session')reply(200,['signedIn'=>signedIn(),'csrf'=>$_SESSION['csrf']]);
+    if($method==='GET'&&$action==='session')reply(200,['csrf'=>$_SESSION['csrf']]);
     if($method==='GET'&&$action==='seller'){
-        if(!signedIn())fail(401,'Войдите как продавец.');
         reply(200,['order'=>view(true)]);
     }
     if($method!=='POST')fail(405,'Метод не поддерживается.');
     verifyWrite();
     $payload=body();
-    if($action==='login'){
-        throttle();
-        $password=$payload['password']??null;
-        if(!is_string($password)||strlen($password)>72||!password_verify($password,config()['passwordHash']))fail(401,'Неверный пароль.');
-        session_regenerate_id(true);
-        $_SESSION=['seller'=>true,'expires'=>time()+7200,'csrf'=>bin2hex(random_bytes(32))];
-        reply(200,['signedIn'=>true,'csrf'=>$_SESSION['csrf']]);
-    }
     if($action==='approve')reply(200,['order'=>approveOffer($payload)]);
-    if(!signedIn())fail(401,'Войдите как продавец.');
-    if($action==='logout'){
-        $_SESSION=[];session_regenerate_id(true);
-        reply(200,['signedIn'=>false]);
-    }
     if($action==='save')reply(200,['order'=>saveOrder($payload)]);
     if($action==='issue')reply(200,['order'=>issueInvoice($payload)]);
     fail(404,'Операция неизвестна.');

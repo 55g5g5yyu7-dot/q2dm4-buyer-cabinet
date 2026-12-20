@@ -1,4 +1,4 @@
-import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=12';
+import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=13';
 const root=document.querySelector('#seller');
 const status=document.createElement('p');
 status.className='seller-status';status.setAttribute('role','status');
@@ -18,17 +18,6 @@ function option(value,text){return Object.assign(el('option',text),{value});}
 function field(label,input){return add(el('label',label),input);}
 function inp(value='',type='text',max=200){return Object.assign(el('input'),{value,type,maxLength:max});}
 function show(title,...children){root.replaceChildren(el('h1',title),status,...children);}
-function login(){
-  const form=el('form','','card seller-form');
-  const pass=inp('','password',72);pass.autocomplete='current-password';pass.required=true;
-  const enter=Object.assign(el('button','Войти','button seller-primary'),{type:'submit'});
-  add(form,el('p','Редактор закрыт. Покупателю для просмотра вход не нужен.','muted'),field('Пароль продавца',pass),enter);
-  show('Вход продавца',form);
-  form.addEventListener('submit',async e=>{
-    e.preventDefault();enter.disabled=true;status.textContent='';
-    try{await api('login',{password:pass.value});await refresh();}catch(err){status.textContent=err.message;enter.disabled=false;}
-  });
-}
 function edit(order, savedMessage=''){
   const form=el('form','','seller-form');
   form.noValidate=true;
@@ -77,9 +66,7 @@ function edit(order, savedMessage=''){
       else feedback('Покупатель пока не согласовал предложение.');
     }catch(e){feedback(e.message,true);}finally{checkApproval.disabled=false;}
   };
-  const logout=Object.assign(el('button','Выйти','filter'),{type:'button'});
   reload.onclick=()=>{if(!dirty||confirm('Загрузить свежую версию и сбросить правки в этой вкладке?'))refresh().catch(e=>feedback(e.message,true));};
-  logout.onclick=async()=>{if(dirty&&!confirm('Выйти без сохранения?'))return;try{await api('logout',{});location.reload();}catch(e){status.textContent=e.message;}};
   const stepHeading=el('h2','Этап обработки');
   stepHeading.id='seller-stages-title';meta.setAttribute('aria-labelledby',stepHeading.id);
   add(meta,add(el('div','','seller-stage-heading'),stepHeading,el('p','Версия '+order.revision,'muted')),
@@ -164,7 +151,7 @@ function edit(order, savedMessage=''){
   }
   form.addEventListener('input',()=>{dirty=true;feedback('');update();});
   form.append(add(el('div','','sticky-actions'),messages,add(el('div','','seller-actions'),submit,reload)));
-  form.prepend(add(el('div','','seller-session'),logout));
+  form.prepend(el('p','Общая учебная заявка. Изменения видны всем, кто открыл этот прототип.','muted'));
   show('Заявка №'+order.number,form);update();
   issue.onclick=async()=>{
     if(saving||dirty)return;
@@ -220,8 +207,7 @@ function edit(order, savedMessage=''){
   });
 }
 async function refresh(){
-  const s=await api('session');
-  if(!s.signedIn){login();return;}
+  await api('session');
   const {order}=await api('seller');edit(order);
 }
 refresh().catch(e=>{show('Редактор недоступен');status.textContent=e.message;});

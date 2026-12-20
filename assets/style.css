@@ -158,3 +158,5 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 .received-item{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.75rem 0;border-bottom:1px solid var(--line)}
 .received-item:last-child{border-bottom:0}.received-item span{flex:none}
 .approval-card{padding:1rem;margin-bottom:1rem}.approval-card p{margin:.35rem 0 .55rem}
+
+.hero-approval{margin-top:.55rem}.hero-approval .button{width:100%;justify-content:center}

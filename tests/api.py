@@ -9,7 +9,7 @@ import time
 
 root=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as state:
-    pwd=subprocess.check_output(['php',str(root/'scripts/init.php'),state,'http://127.0.0.1:8080'],text=True).strip()
+    subprocess.check_output(['php',str(root/'scripts/init.php'),state,'http://127.0.0.1:8080'],text=True).strip()
     server=subprocess.Popen(['php','-S','127.0.0.1:8080','-t',str(root)],env={**os.environ,'Q2DM4_STATE':state},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     cookie=''
     csrf=''
@@ -47,11 +47,10 @@ with tempfile.TemporaryDirectory() as state:
                 time.sleep(.1)
         default=call('order')['order']
         assert default['invoiceAvailable'] and default['totalKopecks']==13178600
-        call('seller',401)
+        call('seller')
         call('session')
-        call('login',403,{'password':pwd},token='')
-        call('login',403,{'password':pwd},origin='https://example.test')
-        call('login',200,{'password':pwd})
+        call('issue',403,{'revision':1},token='')
+        call('issue',403,{'revision':1},origin='https://example.test')
         pdf(200)
         seller=call('seller')['order']
         rows=seller['items']
@@ -106,7 +105,6 @@ with tempfile.TemporaryDirectory() as state:
         call('session')
         approved=call('approve',200,{'revision':6})['order']
         assert approved['buyerApproved'] and approved['revision']==7
-        call('issue',401,{'revision':7})
         cookie,csrf=seller_session
         rows[0]['unitPriceKopecks']+=100
         patch.update(revision=7,stage='review',payment='unpaid')
@@ -137,8 +135,8 @@ with tempfile.TemporaryDirectory() as state:
             assert hidden['totalKopecks']==0 and all('supplierName' not in i for i in hidden['items'])
         call('save',200,{'revision':15,'stage':'matching','payment':'unpaid','items':[]})
         assert call('seller')['order']['items'][0]['unitPriceKopecks']==204000
-        call('logout',200,{})
-        call('seller',401)
+        cookie=csrf=''
+        call('seller')
         print('PASS: access, CSRF, optimistic locking, buyer sync, invoice versioning')
     finally:
         server.terminate()

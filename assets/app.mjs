@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=12';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=13';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -91,7 +91,7 @@ function init(order,original){
   const live=el('p','sr-only');live.setAttribute('role','status');
   add(main,form,live,body);document.querySelector('#load')?.remove();
 
-  let activeFilter='all';
+  let activeFilter='all',approving=false,approvalError='';
   function render(){
     const isDemo=mode!=='live';
     buttons.hidden=!isDemo;showDemo.hidden=isDemo;
@@ -110,6 +110,34 @@ function init(order,original){
     }
     live.textContent='Текущий этап: '+stage.title;
     const {groups,waiting}=offerBreakdown(items);
+    function makeApproveButton(){
+        const approve=el('button','button approval-trigger','Согласовать аналоги');approve.type='button';
+        approve.onclick=async()=>{
+          if(approving)return;
+          approving=true; approvalError='';
+          for(const trigger of body.querySelectorAll('.approval-trigger'))trigger.disabled=true;
+          try{
+            const session=await fetch('./api/index.php?action=session',{cache:'no-store'});
+            if(!session.ok)throw Error('Не удалось открыть сеанс. Попробуйте ещё раз.');
+            const {csrf}=await session.json();
+            const response=await fetch('./api/index.php?action=approve',{
+              method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+              body:JSON.stringify({revision:data.revision})
+            });
+            const result=await response.json();
+            if(!response.ok){
+              if(response.status===409){await refreshOrder(true);live.textContent='Предложение изменилось. Проверьте его заново.';return;}
+              throw Error(result.error||'Не удалось согласовать предложение.');
+            }
+            if(result.order.revision>=order.revision)order=result.order;
+            render();live.textContent='Аналоги согласованы.';
+          }catch(error){approvalError=error.message;render();live.textContent=approvalError;}
+          finally{approving=false;for(const trigger of body.querySelectorAll('.approval-trigger'))trigger.disabled=false;}
+        };
+        approve.disabled=approving;
+        return approve;
+    }
+    const approvalAvailable=!preview&&step===2&&data.canApprove;
     const hero=add(el('section','hero'),
       add(el('div','hero-copy'),el('p','eyebrow','ЗАЯВКА ПОКУПАТЕЛЯ'),el('h1','','Заявка №'+order.number),
         el('p','hero-meta',order.payer.name),revision,el('p','hero-status',step===3?'Счёт готов':stage.title),el('p','description',step===3&&!summary.pending?'Все позиции включены в счёт.':stage.detail),
@@ -118,7 +146,8 @@ function init(order,original){
         el('strong','amount',summary.matched?money(summary.total):'Уточняется'),
         el('p','',summary.matched+' из '+items.length+' позиций подобрано'),
         el('span','badge payment',canDownload?(paid?'Оплата: отмечена':'Оплата: не оплачено'):'Оплата: счёт ещё не выставлен'),
-        ...(canDownload?[download(preview),el('small','fine','Учебный документ · не для оплаты')]:[])));
+        ...(canDownload?[download(preview),el('small','fine','Учебный документ · не для оплаты')]:[]),
+        ...(approvalAvailable?[add(el('div','hero-approval'),makeApproveButton(),...(approvalError?[el('p','fine',approvalError)]:[]))]:[])));
     const top=add(el('div','overview'),hero,add(el('section','card progress-card'),el('h2','','Как идёт обработка'),timeline(step)));
     const section=el('section','card item-section');section.id='positions';
     add(section,add(el('div','section-heading'),add(el('div'),el('p','eyebrow','СОСТАВ ЗАЯВКИ'),el('h2','','Товарные позиции')),
@@ -178,29 +207,10 @@ function init(order,original){
       const approval=el('section','card approval-card');
       const message=el('p','muted',data.buyerApproved?'Продавец может выставить счёт на согласованные позиции.':'В согласование входят только подобранные позиции с показанными ценами, количеством и сроками. Ожидающие подбора позиции не включены.');
       message.setAttribute('role','status');
+      if(approvalError)message.textContent=approvalError;
       add(approval,el('h2','',data.buyerApproved?'Аналоги согласованы':'Согласование аналогов'),message);
       if(data.canApprove){
-        const approve=el('button','button','Согласовать аналоги');approve.type='button';
-        approve.onclick=async()=>{
-          approve.disabled=true;
-          try{
-            const session=await fetch('./api/index.php?action=session',{cache:'no-store'});
-            if(!session.ok)throw Error('Не удалось открыть сеанс. Попробуйте ещё раз.');
-            const {csrf}=await session.json();
-            const response=await fetch('./api/index.php?action=approve',{
-              method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-              body:JSON.stringify({revision:data.revision})
-            });
-            const result=await response.json();
-            if(!response.ok){
-              if(response.status===409){await refreshOrder(true);live.textContent='Предложение изменилось. Проверьте его заново.';return;}
-              throw Error(result.error||'Не удалось согласовать предложение.');
-            }
-            if(result.order.revision>=order.revision)order=result.order;
-            render();live.textContent='Аналоги согласованы.';
-          }catch(error){message.textContent=error.message;approve.disabled=false;}
-        };
-        approval.append(approve);
+        approval.append(makeApproveButton());
       }
       visuals.unshift(approval);
     }
