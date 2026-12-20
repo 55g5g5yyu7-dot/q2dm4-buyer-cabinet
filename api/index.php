@@ -1,0 +1,171 @@
+<?php
+declare(strict_types=1);
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+ini_set('display_errors', '0');
+const STAGES = ['received','matching','review','invoice'];
+const DEFAULT_STAGE = 'invoice';
+
+function reply(int $code, array $data): never {
+    http_response_code($code);
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    exit;
+}
+function fail(int $code, string $message): never { reply($code,['error'=>$message]); }
+function source(): array {
+    return json_decode(file_get_contents(__DIR__.'/../materials/order.json'), true, 32, JSON_THROW_ON_ERROR);
+}
+function config(): array {
+    static $cfg;
+    if ($cfg !== null) return $cfg;
+    $base=getenv('Q2DM4_STATE') ?: dirname(__DIR__, 4).'/q2dm4-private';
+    if (!is_file($base.'/config.json')) throw new RuntimeException('Missing local configuration');
+    $cfg=json_decode(file_get_contents($base.'/config.json'), true, 8, JSON_THROW_ON_ERROR);
+    $cfg['db']=$base.'/cabinet.sqlite';
+    return $cfg;
+}
+function db(): PDO {
+    static $db;
+    if ($db !== null)return $db;
+    $path=config()['db'];
+    if(!is_file($path))throw new RuntimeException('Database has not been initialized');
+    $db=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+    $db->exec('PRAGMA busy_timeout=4000');
+    return $db;
+}
+function session(): void {
+    if(session_status()===PHP_SESSION_ACTIVE)return;
+    ini_set('session.use_strict_mode','1');
+    ini_set('session.use_only_cookies','1');
+    session_name('Q2DM4SELLER');
+    $secure=!(PHP_SAPI==='cli-server' && config()['origin']==='http://127.0.0.1:8080');
+    session_set_cookie_params(['path'=>'/q2dm4/','secure'=>$secure,'httponly'=>true,'samesite'=>'Strict']);
+    session_start();
+    $_SESSION['csrf']??=bin2hex(random_bytes(32));
+}
+function signedIn(): bool {
+    return ($_SESSION['seller']??false)===true && (int)($_SESSION['expires']??0)>time();
+}
+function body(): array {
+    if(!str_starts_with($_SERVER['CONTENT_TYPE']??'','application/json'))fail(415,'Ожидается JSON.');
+    $raw=file_get_contents('php://input',false,null,0,24577);
+    if(!is_string($raw)||strlen($raw)>24576)fail(413,'Слишком большой запрос.');
+    try{$data=json_decode($raw,true,24,JSON_THROW_ON_ERROR);}
+    catch(JsonException){fail(400,'Не удалось прочитать данные.');}
+    if(!is_array($data))fail(400,'Не удалось прочитать данные.');
+    return $data;
+}
+function verifyWrite(): void {
+    if(($_SERVER['HTTP_ORIGIN']??'')!==config()['origin']||
+       !hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))fail(403,'Обновите страницу и попробуйте снова.');
+}
+function throttle(): void {
+    $bucket=intdiv(time(),600);
+    $key=hash('sha256',$_SERVER['REMOTE_ADDR']??'unknown');
+    $purge=db()->prepare('DELETE FROM attempts WHERE bucket < ?');$purge->execute([$bucket-2]);
+    $s=db()->prepare('INSERT INTO attempts(k,bucket,n) VALUES(?,?,1) ON CONFLICT(k,bucket) DO UPDATE SET n=n+1 RETURNING n');
+    $s->execute([$key,$bucket]);
+    if((int)$s->fetchColumn()>8)fail(429,'Слишком много попыток. Попробуйте через несколько минут.');
+}
+function current(): array {
+    $s=db()->query('SELECT revision,stage,items,payment,updated_at FROM cabinet WHERE id=1');
+    $r=$s->fetch();
+    if(!$r)throw new RuntimeException('No demo row');
+    $r['items']=json_decode($r['items'],true,24,JSON_THROW_ON_ERROR);
+    return $r;
+}
+function invoiceMatches(array $original,array $items): bool {
+    // Compare only the invoice-bearing rows; ETA isn't present in the PDF.
+    $reduce=static function(array $rows): array {
+        return array_values(array_map(static fn(array $r)=>[$r['id'],$r['supplierName'],$r['supplierSku'],$r['quantity'],$r['unit'],$r['unitPriceKopecks']],
+            array_filter($rows,static fn(array $r)=>$r['status']==='matched')));
+    };
+    return $reduce($original)===$reduce($items);
+}
+function view(bool $seller): array {
+    $orig=source();
+    $r=current();
+    $items=$r['items'];
+    $matches=invoiceMatches($orig['items'],$items);
+    if(!$seller && array_search($r['stage'],STAGES,true)<2){
+        $items=array_map(static fn(array $item)=>array_intersect_key($item,array_flip(['id','clientName','quantity','unit']))+['status'=>'pending'],$items);
+    }
+    $total=0;$matched=0;
+    foreach($items as $item)if($item['status']==='matched'){$total+=$item['lineTotalKopecks'];$matched++;}
+    return ['number'=>$orig['number'],'payer'=>$orig['payer'],'invoice'=>$orig['invoice'],'currency'=>'RUB',
+        'items'=>$items,'totalKopecks'=>$total,'processedCount'=>$matched,'totalCount'=>count($items),
+        'paymentStatus'=>$r['payment'],'currentStage'=>$r['stage'],'revision'=>(int)$r['revision'],'updatedAt'=>$r['updated_at'],
+        'invoiceAvailable'=>$r['stage']===DEFAULT_STAGE&&$matches];
+}
+function clean(mixed $text,int $limit): string {
+    if(!is_string($text))fail(422,'Проверьте текстовые поля.');
+    $text=trim($text);
+    if(mb_strlen($text)>$limit||preg_match('/[\x00-\x1F\x7F]/',$text))fail(422,'Проверьте длину и формат полей.');
+    return $text;
+}
+function saveOrder(array $input): array {
+    $original=source()['items'];
+    $stage=$input['stage']??null;$payment=$input['payment']??null;$revision=$input['revision']??null;
+    if(!in_array($stage,STAGES,true)||!in_array($payment,['unpaid','paid'],true)||!is_int($revision))fail(422,'Проверьте этап, оплату и версию заявки.');
+    $received=$input['items']??null;
+    if(!is_array($received)||!array_is_list($received)||count($received)!==count($original))fail(422,'Сохраняйте все исходные строки заявки.');
+    $items=[];
+    foreach($received as $i=>$row){
+        if(!is_array($row)||($row['id']??null)!==$original[$i]['id'])fail(422,'Проверьте порядок позиций.');
+        $qty=$row['quantity']??null;
+        if(!is_int($qty)||$qty<1||$qty>10000)fail(422,'Количество должно быть целым от 1 до 10 000.');
+        $name=clean($row['supplierName']??'',200);
+        $sku=clean($row['supplierSku']??'',48);
+        $eta=clean($row['shippingEta']??'',100);
+        $price=$row['unitPriceKopecks']??null;
+        $provided=$name!=='';
+        if($provided&&(!is_int($price)||$price<0||$price>100000000))fail(422,'Для подобранной позиции укажите цену.');
+        if(!$provided && ($price!==null||$sku!==''||$eta!==''))fail(422,'Укажите товар или очистите цену, артикул и срок.');
+        $item=['id'=>$row['id'],'clientName'=>$original[$i]['clientName'],'supplierName'=>$provided?$name:null,'supplierSku'=>$sku!==''?$sku:null,
+            'quantity'=>$qty,'unit'=>$original[$i]['unit'],'unitPriceKopecks'=>$provided?$price:null,
+            'lineTotalKopecks'=>$provided?$qty*$price:null,'shippingEta'=>$eta!==''?$eta:null,'status'=>$provided?'matched':'pending'];
+        $items[]=$item;
+    }
+    $matches=invoiceMatches($original,$items);
+    if($stage===DEFAULT_STAGE&&!$matches)fail(422,'Исходный PDF не соответствует предложению. Выберите «Предложение на проверке».');
+    if($payment==='paid'&&$stage!==DEFAULT_STAGE)fail(422,'Статус оплаты меняется только на этапе со счётом.');
+    $now=gmdate('c');
+    $q=db()->prepare('UPDATE cabinet SET revision=revision+1,stage=?,items=?,payment=?,updated_at=? WHERE id=1 AND revision=?');
+    $q->execute([$stage,json_encode($items,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$payment,$now,$revision]);
+    if(!$q->rowCount())fail(409,'Заявка уже изменена в другой вкладке. Загрузите свежую версию.');
+    return view(true);
+}
+try {
+    $action=$_GET['action']??'order';
+    $method=$_SERVER['REQUEST_METHOD']??'GET';
+    if($method==='GET'&&$action==='order')reply(200,['order'=>view(false)]);
+    session();
+    if($method==='GET'&&$action==='session')reply(200,['signedIn'=>signedIn(),'csrf'=>$_SESSION['csrf']]);
+    if($method==='GET'&&$action==='seller'){
+        if(!signedIn())fail(401,'Войдите как продавец.');
+        reply(200,['order'=>view(true)]);
+    }
+    if($method!=='POST')fail(405,'Метод не поддерживается.');
+    verifyWrite();
+    $payload=body();
+    if($action==='login'){
+        throttle();
+        $password=$payload['password']??null;
+        if(!is_string($password)||strlen($password)>72||!password_verify($password,config()['passwordHash']))fail(401,'Неверный пароль.');
+        session_regenerate_id(true);
+        $_SESSION=['seller'=>true,'expires'=>time()+7200,'csrf'=>bin2hex(random_bytes(32))];
+        reply(200,['signedIn'=>true,'csrf'=>$_SESSION['csrf']]);
+    }
+    if(!signedIn())fail(401,'Войдите как продавец.');
+    if($action==='logout'){
+        $_SESSION=[];session_regenerate_id(true);
+        reply(200,['signedIn'=>false]);
+    }
+    if($action==='save')reply(200,['order'=>saveOrder($payload)]);
+    fail(404,'Операция неизвестна.');
+} catch(Throwable $e) {
+    error_log('Q2DM4: '.$e->getMessage());
+    fail(500,'Кабинет временно недоступен.');
+}

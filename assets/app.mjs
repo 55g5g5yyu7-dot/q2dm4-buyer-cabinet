@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=2';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=3';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -57,12 +57,14 @@ function positions(items, hasOffer){
   const caption=el('caption','sr-only','Позиции заявки: исходные наименования и товары поставщика');
   return add(table,caption,add(el('thead'),head),tbody);
 }
-function init(order){
+function init(order,original){
   const form=el('div','scenario');
   const selector=el('select');selector.id='scenario';
   const label=el('label','','Этап демо');label.htmlFor=selector.id;
+  selector.append(choice('live','Текущая заявка'));
   stages.forEach((s,i)=>selector.append(choice(s.id,(i+1)+' · '+s.title)));
-  selector.value=viewAt(order,new URLSearchParams(location.search).get('stage')).stage.id;
+  const requested=new URLSearchParams(location.search).get('stage');
+  selector.value=stages.some(s=>s.id===requested)?requested:'live';
   add(form,label,selector);
   const body=el('div');
   const live=el('p','sr-only');live.setAttribute('role','status');
@@ -70,17 +72,19 @@ function init(order){
 
   let activeFilter='all';
   function render(){
-    const {step,stage,items,summary,canDownload}=viewAt(order,selector.value);
+    const data=selector.value==='live'?order:original;
+    const paid=data.paymentStatus==='paid';
+    const {step,stage,items,summary,canDownload}=viewAt(data,selector.value);
     live.textContent='Текущий этап: '+stage.title;
     const {groups,waiting}=offerBreakdown(items);
     const hero=add(el('section','hero'),
       add(el('div','hero-copy'),el('p','eyebrow','ЗАЯВКА ПОКУПАТЕЛЯ'),el('h1','','Заявка №'+order.number),
-        el('p','hero-meta',order.payer.name),el('p','hero-status',stage.title),el('p','description',stage.detail),
-        el('p','action',stage.action)),
+        el('p','hero-meta',order.payer.name),el('p','hero-status',step===3?'Счёт готов':stage.title),el('p','description',step===3&&!summary.pending?'Все позиции включены в счёт.':stage.detail),
+        el('p','action',paid&&canDownload?'Оплата отмечена продавцом в демо. Повторно платить не нужно.':stage.action)),
       add(el('aside','money-panel'),el('small','',canDownload?'СУММА ПО СЧЁТУ':'СУММА ПОДОБРАННЫХ ПОЗИЦИЙ'),
         el('strong','amount',summary.matched?money(summary.total):'Уточняется'),
         el('p','',summary.matched+' из '+items.length+' позиций подобрано'),
-        el('span','badge payment',canDownload?'Оплата: не оплачено':'Оплата: счёт ещё не выставлен'),
+        el('span','badge payment',canDownload?(paid?'Оплата: отмечена':'Оплата: не оплачено'):'Оплата: счёт ещё не выставлен'),
         ...(canDownload?[download(),el('small','fine','Учебный документ · не для оплаты')]:[])));
     const top=add(el('div','overview'),hero,add(el('section','card progress-card'),el('h2','','Как идёт обработка'),timeline(step)));
     const section=el('section','card item-section');section.id='positions';
@@ -136,11 +140,12 @@ function init(order){
       definitions([['Организация',payer.name],['ИНН',payer.inn],['КПП',payer.kpp],['Адрес',payer.address],['Почта',payer.email]]),
       el('p','muted',payer.note));
     details.open=true;
+    if(selector.value!=='live') visuals.unshift(el('p','pending-note','Демонстрация исходного сценария. Данные продавца видны в режиме «Текущая заявка».'));
     const tabs=add(el('nav','jump-links'),link('К позициям','#positions'),link('К реквизитам','#payer'));
     tabs.setAttribute('aria-label','Разделы заявки');
     if(canDownload){
       const docs=add(el('section','card invoice'),add(el('div'),el('p','eyebrow','ДОКУМЕНТЫ'),
-        el('h2','','Счёт '+order.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)+' · не оплачен'),
+        el('h2','','Счёт '+order.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)+ (paid?' · оплата отмечена':' · не оплачен')),
         el('p','muted','Учебный PDF. Не для реальных платежей.')),download());
       docs.id='documents';visuals.push(docs);
       tabs.append(link('К счёту','#documents'));
@@ -149,15 +154,16 @@ function init(order){
     body.replaceChildren(top,tabs,...visuals,section,details);
   }
   selector.addEventListener('change',()=>{
-    const url=new URL(location.href);url.searchParams.set('stage',selector.value);history.replaceState(null,'',url);
+    const url=new URL(location.href);if(selector.value==='live')url.searchParams.delete('stage');else url.searchParams.set('stage',selector.value);history.replaceState(null,'',url);
     activeFilter='all';render();
   });
   render();
 }
 try {
-  const response=await fetch('./materials/order.json');
-  if(!response.ok)throw Error('Order unavailable');
-  init(await response.json());
+  const [response,fixture]=await Promise.all([fetch('./api/index.php?action=order',{cache:'no-store'}),fetch('./materials/order.json')]);
+  if(!response.ok||!fixture.ok)throw Error('Order unavailable');
+  const [live,original]=await Promise.all([response.json(),fixture.json()]);
+  init(live.order,original);
 }catch{
   document.querySelector('#load').textContent='Не удалось загрузить заявку. Обновите страницу и попробуйте ещё раз.';
 }

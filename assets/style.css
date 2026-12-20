@@ -96,3 +96,17 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 .filter-title{margin:0 0 .6rem;font-size:.83rem;font-weight:720;color:#4e566e}
 #positions,#payer,#documents,.filter-title{scroll-margin-top:1rem}
 @media(max-width:650px){.breakdown-head{align-items:flex-start}.breakdown-head .badge{display:none}.invoice{align-items:flex-start;flex-direction:column}.breakdown-tiles{grid-template-columns:1fr}.breakdown-tile{gap:.15rem}}
+.seller{padding-top:1.4rem;max-width:980px}
+.seller h1{font-size:clamp(1.8rem,4vw,2.7rem);letter-spacing:-.05em}
+.seller-form,.seller-meta,.seller-row,.seller label{display:grid;gap:.65rem}
+.seller input,.seller select{font:inherit;border:1px solid #bbc5d7;border-radius:7px;background:#fff;color:#18223a;padding:.52rem .63rem;min-width:0;width:100%}
+.seller label{font-size:.87rem;font-weight:700;gap:.25rem}
+.seller-status:not(:empty){margin:.6rem 0;border-left:3px solid #49339b;background:#eee8fc;padding:.5rem .6rem}
+.seller-status:empty{display:none}
+.seller-form{margin-top:.75rem}.seller-primary{background:#49339b;color:#fff;border:0;cursor:pointer;justify-self:start}
+.seller-primary:hover{background:#382679}.seller-primary:disabled{opacity:.6}
+.seller-row summary{cursor:pointer;font-weight:750}.seller-row .seller-line-summary{color:#4a4362;font-size:.86rem;margin:.2rem 0}
+.editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.seller-summary{font-weight:800;padding:.55rem 0}.seller-actions{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+.seller-actions .button{margin:0}
+@media(max-width:600px){.editor-grid{grid-template-columns:1fr}}

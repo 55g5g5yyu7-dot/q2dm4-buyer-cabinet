@@ -1,5 +1,9 @@
-name: Check buyer cabinet
-on: [push, pull_request, workflow_dispatch]
+name: Q2DM4 CI/CD
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -12,11 +16,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --check assets/app.mjs && node --test
-      - run: bash scripts/package.sh
+      - run: |
+          for f in assets/*.mjs; do node --check "$f"; done
+          node --test
+          php -l api/index.php
+          php -l scripts/init.php
+          php -r 'exit(extension_loaded("pdo_sqlite") && extension_loaded("mbstring") ? 0 : 1);'
+          python3 tests/api.py
+          bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
           name: q2dm4-https-package
           path: dist/
           include-hidden-files: true
           if-no-files-found: error
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: q2dm4-promote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Promote tested commit
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          [ "$head" = "$GITHUB_SHA" ] || exit 0
+          git push origin "$GITHUB_SHA:refs/heads/release/q2dm4"
