@@ -1,4 +1,4 @@
-import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=10';
+import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=11';
 const root=document.querySelector('#seller');
 const status=document.createElement('p');
 status.className='seller-status';status.setAttribute('role','status');
@@ -33,7 +33,22 @@ function edit(order, savedMessage=''){
   const form=el('form','','seller-form');
   form.noValidate=true;
   const meta=el('section','','card seller-meta');
-  const stage=el('select');stages.filter(x=>order.allowedStages.includes(x.id)).forEach(x=>stage.append(option(x.id,x.id==='invoice'?'Счёт готов':x.title)));stage.value=order.currentStage;
+  let selectedStage=order.currentStage;
+  const currentIndex=stages.findIndex(step=>step.id===order.currentStage);
+  const stageList=el('ol','','seller-steps');
+  const stepTitles=['Принята','Подбор товаров','Проверка предложения','Счёт готов'];
+  const stepButtons=stages.map(({id},index)=>{
+    const item=el('li');
+    const button=Object.assign(el('button','','seller-step'),{type:'button'});
+    const description=el('small');
+    add(button,el('span',String(index+1),'step-number'),add(el('span'),el('strong',stepTitles[index]),description));
+    button.onclick=()=>{
+      selectedStage=id;
+      feedback('');update();
+    };
+    add(stageList,add(item,button));
+    return {id,index,button,description};
+  });
   const payment=add(el('select'),option('unpaid','Не оплачено'),option('paid','Оплачено (демо)'));payment.value=order.paymentStatus;
   const summary=el('p','','seller-summary');
   const review=el('div','','seller-diff');review.setAttribute('aria-live','polite');
@@ -55,9 +70,11 @@ function edit(order, savedMessage=''){
   const logout=Object.assign(el('button','Выйти','filter'),{type:'button'});
   reload.onclick=()=>{if(!dirty||confirm('Загрузить свежую версию и сбросить правки в этой вкладке?'))refresh().catch(e=>feedback(e.message,true));};
   logout.onclick=async()=>{if(dirty&&!confirm('Выйти без сохранения?'))return;try{await api('logout',{});location.reload();}catch(e){status.textContent=e.message;}};
-  add(meta,el('p','Версия '+order.revision+' · изменения становятся видны покупателю после сохранения','muted'),
-    field('Этап обработки',stage),...(order.currentStage==='invoice'?[field('Оплата',payment)]:[]),
-    consequence,...(order.canIssueInvoice?[issue]:[]));
+  const stepHeading=el('h2','Этап обработки');
+  stepHeading.id='seller-stages-title';meta.setAttribute('aria-labelledby',stepHeading.id);
+  add(meta,add(el('div','','seller-stage-heading'),stepHeading,el('p','Версия '+order.revision,'muted')),
+    stageList,consequence,...(order.canIssueInvoice?[issue]:[]),
+    ...(order.currentStage==='invoice'?[field('Оплата',payment)]:[]));
   form.append(meta,summary);
   const rows=el('div','','seller-lines');
   const controls=[];
@@ -92,9 +109,9 @@ function edit(order, savedMessage=''){
   function update(){
     let count=0,total=0;
     const lines=draft();
-    const revising=stage.value==='invoice'&&!invoiceMatches(order.items,lines.map(row=>({...row,quantity:row.offeredQuantity})));
+    const revising=selectedStage==='invoice'&&!invoiceMatches(order.items,lines.map(row=>({...row,quantity:row.offeredQuantity})));
     const paid=order.paymentStatus==='paid';
-    const early=stage.value==='received'||stage.value==='matching';
+    const early=selectedStage==='received'||selectedStage==='matching';
     consequence.textContent=paid?'Оплаченные позиции защищены. Чтобы изменить цену или состав, сначала отдельно снимите учебную отметку оплаты.':early?'Сохранённые цены сразу видны покупателю. Пока идёт подбор, итог предварительный.':revising?'Выставленный счёт больше не будет доступен покупателю. После сохранения покупатель увидит новую сумму на этапе «Предложение на проверке».':order.currentStage==='review'?'Сохрани изменения, затем выстави учебный счёт на актуальное предложение.':order.currentStage==='invoice'?'Покупателю доступен счёт на сохранённое предложение.':'Счёт можно выставить после проверки предложения.';
     consequence.classList.toggle('warning',revising);
     submit.textContent=revising?'Сохранить и отправить на проверку':'Сохранить заявку';
@@ -108,7 +125,19 @@ function edit(order, savedMessage=''){
       return row.offeredQuantity!==saved.quantity||row.unitPriceKopecks!==saved.unitPriceKopecks||
         row.supplierName!==(saved.supplierName??'')||row.supplierSku!==(saved.supplierSku??'')||JSON.stringify(row.dispatchLead)!==JSON.stringify({min:saved.dispatchLead.min,max:saved.dispatchLead.max,note:saved.dispatchLead.note});
     });
-    dirty=changed.length>0||stage.value!==order.currentStage||payment.value!==order.paymentStatus;
+    dirty=changed.length>0||selectedStage!==order.currentStage||payment.value!==order.paymentStatus;
+    for(const {id,index,button,description} of stepButtons){
+      const current=id===order.currentStage;
+      const selected=id===selectedStage&&!current;
+      const available=order.allowedStages.includes(id);
+      button.disabled=saving||!available;
+      if(current)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');
+      button.classList.toggle('stage-selected',selected);
+      description.textContent=selected?'Выбран · не сохранён':current?'Текущий':available?(index<currentIndex?'Можно вернуться':'Можно выбрать'):index<currentIndex?'Пройден':id==='invoice'&&order.canIssueInvoice?'Кнопка ниже':'Пока недоступен';
+    }
+    if(selectedStage!==order.currentStage){
+      consequence.textContent='Выбран этап «'+stepTitles[stages.findIndex(step=>step.id===selectedStage)]+'». Он изменится после нажатия «Сохранить заявку».';
+    }
     submit.disabled=saving||!dirty;
     issue.disabled=saving||dirty;
     summary.textContent='Предварительный итог: '+money(total)+' · оценено '+count+' из '+controls.length;
@@ -151,7 +180,7 @@ function edit(order, savedMessage=''){
         entry.details.open=true;feedback('Строка '+row.id+': укажите товар поставщика или очистите его данные.',true);entry.name.focus();return;
       }
     }
-    const reviseInvoice=stage.value==='invoice'&&!invoiceMatches(order.items,items.map(row=>({...row,quantity:row.offeredQuantity})));
+    const reviseInvoice=selectedStage==='invoice'&&!invoiceMatches(order.items,items.map(row=>({...row,quantity:row.offeredQuantity})));
     if(reviseInvoice&&payment.value==='paid'){
       feedback('Сначала снимите учебную отметку оплаты: оплаченный счёт нельзя заменить правкой цены.',true);payment.focus();return;
     }
@@ -159,7 +188,7 @@ function edit(order, savedMessage=''){
     const enabled=[...form.elements].filter(control=>!control.disabled);
     enabled.forEach(control=>{control.disabled=true;});
     try{
-      const {order:saved}=await api('save',{revision:order.revision,stage:stage.value,payment:payment.value,items,reviseInvoice});
+      const {order:saved}=await api('save',{revision:order.revision,stage:selectedStage,payment:payment.value,items,reviseInvoice});
       const early=saved.currentStage==='received'||saved.currentStage==='matching';
       const message='Сохранено · версия '+saved.revision+'. '+(early?'Покупатель видит сохранённые цены; итог предварительный.':reviseInvoice?'Покупатель видит новое предложение. Старый счёт скрыт.':'Покупатель видит актуальное предложение.');
       edit(saved,message);
