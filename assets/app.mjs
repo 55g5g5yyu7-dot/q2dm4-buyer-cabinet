@@ -308,6 +308,51 @@ function init(order,original){
   window.setInterval(()=>refreshOrder(),4000);
   render();
 }
+// The walkthrough works even if the order API is temporarily unavailable.
+function initGuide(){
+  const dialog=document.querySelector('#review-guide');
+  const trigger=document.querySelector('#open-guide');
+  const title=document.querySelector('#guide-title');
+  const invite=document.querySelector('#guide-invite');
+  const steps=document.querySelector('#guide-steps');
+  const optout=document.querySelector('#guide-optout');
+  const read=document.querySelector('#read-guide');
+  const optoutKey='q2dm4.guideOptOut';
+  const promptedKey='q2dm4.guidePrompted';
+  const stored=(storage,key)=>{try{return window[storage].getItem(key)==='1';}catch{return false;}};
+  const remember=(storage,key)=>{try{window[storage].setItem(key,'1');}catch{/* Private or restricted browser. */}};
+  function showSteps(){
+    title.textContent='Как проходит заявка';
+    invite.hidden=true;
+    steps.hidden=false;
+    title.focus();
+  }
+  trigger.onclick=()=>{
+    showSteps();
+    dialog.showModal();
+    title.focus();
+  };
+  read.onclick=showSteps;
+  optout.onchange=()=>{
+    try {
+      if(optout.checked)window.localStorage.setItem(optoutKey,'1');
+      else window.localStorage.removeItem(optoutKey);
+    }catch{/* The guide still opens if storage is unavailable. */}
+  };
+  for(const button of dialog.querySelectorAll('[data-guide-close]'))button.onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>trigger.focus());
+  const direct=new URL(location.href).searchParams.get('guide')==='1';
+  if(direct){
+    remember('sessionStorage',promptedKey);
+    trigger.click();
+  }else if(!stored('localStorage',optoutKey)&&!stored('sessionStorage',promptedKey)){
+    dialog.showModal();
+    read.focus();
+    remember('sessionStorage',promptedKey);
+  }
+}
+
+initGuide();
 try {
   const [response,fixture]=await Promise.all([fetch('./api/index.php?action=order',{cache:'no-store'}),fetch('./materials/order.json')]);
   if(!response.ok||!fixture.ok)throw Error('Order unavailable');
