@@ -212,13 +212,15 @@ function invoiceMoney(int $k): string {
 }
 // GD renders Cyrillic with a local font. Embed each rendered page in the PDF.
 function renderInvoice(array $order): string {
-    $font=null;
-    foreach(['/usr/share/fonts/dejavu/DejaVuSans.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'] as $p)
-        if(is_readable($p)){$font=$p;break;}
-    if(!$font||!function_exists('imagettftext'))throw new RuntimeException('Invoice font or PHP GD unavailable');
+    // The reference uses Arial; Nimbus Sans is a metric-compatible local substitute.
+    $font=null;$bold=null;
+    foreach(['/usr/share/fonts/urw-base35','/usr/share/fonts/opentype/urw-base35'] as $dir){
+        if(is_readable($dir.'/NimbusSans-Regular.otf')&&is_readable($dir.'/NimbusSans-Bold.otf')){
+            $font=$dir.'/NimbusSans-Regular.otf';$bold=$dir.'/NimbusSans-Bold.otf';break;
+        }
+    }
+    if(!$font||!function_exists('imagettftext'))throw new RuntimeException('Nimbus Sans or PHP GD unavailable');
     $items=array_values(array_filter($order['items'],static fn($i)=>$i['status']==='matched'));
-    $bold=dirname($font).'/DejaVuSans-Bold.ttf';
-    if(!is_readable($bold))$bold=$font;
     $width=static function(int $size,string $text,string $face): int {
         $box=imagettfbbox($size,0,$face,$text);
         return $box[2]-$box[0];
@@ -259,7 +261,7 @@ function renderInvoice(array $order): string {
             if($right)$x-=$width($size,$s,$face);
             imagettftext($im,$size,0,$x,$y,$color??$ink,$face,$s);
         };
-        $write(32,98,126,'УЧЕБНЫЙ СЧЁТ',true);
+        $write(33,98,126,'УЧЕБНЫЙ СЧЁТ',true);
         $write(14,98,169,$order['invoice']['number'].' / Заявка №'.$order['number'],true);
         imagefilledrectangle($im,88,203,1152,274,$amber);
         imagerectangle($im,88,203,1152,274,$amberBorder);
@@ -278,12 +280,12 @@ function renderInvoice(array $order): string {
             $write(13,103,$baseline,(string)$item['id']);
             foreach($names as $n=>$name)$write(13,151,$baseline+$n*22,$name);
             $write(13,660,$baseline,$item['quantity'].' '.$item['unit']);
-            $write(13,896,$baseline,$money($item['unitPriceKopecks']),false,true);
-            $write(13,1128,$baseline,$money($item['lineTotalKopecks']),false,true);
+            $write(13,758,$baseline,$money($item['unitPriceKopecks']));
+            $write(13,940,$baseline,$money($item['lineTotalKopecks']));
             $y+=$height;imageline($im,88,$y,1152,$y,$rule);
         }
         if($page===count($pages)-1){
-            $write(25,1139,$y+65,'Итого к оплате: '.invoiceMoney($order['totalKopecks']),true,true);
+            $write(27,1139,$y+65,'Итого к оплате: '.invoiceMoney($order['totalKopecks']),true,true);
             $write(13,98,$y+97,'Учебная сумма; отдельное начисление НДС не предусмотрено.');
             $pending=array_values(array_filter($order['items'],static fn($i)=>$i['status']!=='matched'));
             $notes=[];
@@ -298,7 +300,7 @@ function renderInvoice(array $order): string {
         }
         $write(13,88,1701,'Учебный документ / Вымышленные реквизиты / Не для реальных платежей',false,false,$muted);
         $write(13,1152,1701,(string)($page+1),false,true,$muted);
-        ob_start();imagejpeg($im,null,86);$jpeg=ob_get_clean();
+        ob_start();imagejpeg($im,null,96);$jpeg=ob_get_clean();
         if(!is_string($jpeg)||$jpeg==='')throw new RuntimeException('Invoice page rendering failed');
         $id=3+$page*3;$img=$id+1;$stream=$id+2;$kids[]="$id 0 R";
         $obj[$id]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /P $img 0 R >> >> /Contents $stream 0 R >>";
