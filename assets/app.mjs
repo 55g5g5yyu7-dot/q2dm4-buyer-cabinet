@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=17';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=18';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -59,6 +59,23 @@ function positions(items, hasOffer){
   const caption=el('caption','sr-only','Позиции заявки: исходные наименования и товары поставщика');
   return add(table,caption,add(el('thead'),head),tbody);
 }
+function productCards(items){
+  return add(el('ul','product-deck'),...items.map(item=>{
+    const matched=item.status==='matched';
+    const card=el('li',matched?'product-card':'product-card product-waiting');
+    const metrics=add(el('dl','product-metrics'),
+      ...[['Количество',item.quantity+' '+item.unit],['Цена за ед.',matched?money(item.unitPriceKopecks):'Уточняется'],
+      ['Сумма',matched?money(item.lineTotalKopecks):'Не входит в итог'],['Отгрузка',matched?etaText(item.shippingEta||'Уточняется'):'Уточняется']]
+      .map(([label,value])=>add(el('div'),el('dt','',label),el('dd','',value))));
+    const head=add(el('div','product-card-top'),el('span','product-index','№ '+String(item.id).padStart(2,'0')),
+      el('span','product-tag',matched?(item.supplierSku||'Подобрано'):'Ожидает подбора'));
+    add(card,head,el('h3','',matched?item.supplierName:item.clientName));
+    if(matched)card.append(el('p','product-original','Запрос: '+item.clientName+(item.requestedQuantity!=null&&item.requestedQuantity!==item.quantity?' · '+item.requestedQuantity+' '+item.unit:'')));
+    card.append(metrics);
+    if(matched&&item.dispatchLead?.note)card.append(el('p','product-original',item.dispatchLead.note));
+    return card;
+  }));
+}
 function init(order,original){
   const form=el('nav','scenario');form.setAttribute('aria-label','Режим и этапы просмотра');
   const demoLabel=el('strong');
@@ -86,7 +103,7 @@ function init(order,original){
   }
   add(form,bar,buttons);
   const body=el('div','buyer-layout');
-  const layouts=[['classic','Основной','Текущий вид кабинета'],['flow','Маршрут','Этапы и следующее действие на первом плане'],['desk','Реестр','Позиции и суммы на первом плане'],['cards','Карточки','Крупные карточки и документы']];
+  const layouts=[['classic','Основной','Текущий вид кабинета'],['flow','Маршрут','Пошаговый путеводитель'],['desk','Реестр','Таблица с поиском'],['cards','Карточки','Товары и документы крупным планом']];
   const layoutNav=document.querySelector('#buyer-layouts');
   let layout=new URL(location.href).searchParams.get('layout');
   if(!layouts.some(([id])=>id===layout))layout='classic';
@@ -107,7 +124,7 @@ function init(order,original){
   const live=el('p','sr-only');live.setAttribute('role','status');
   add(main,form,live,body);document.querySelector('#load')?.remove();
 
-  let activeFilter='all',approving=false,approvalError='';
+  let activeFilter='all',approving=false,approvalError='',deskQuery='';
   function render(){
     body.dataset.layout=layout;
     for(const button of layoutButtons)button.setAttribute('aria-pressed',String(button.dataset.layout===layout));
@@ -167,9 +184,17 @@ function init(order,original){
         el('p','',summary.matched+' из '+items.length+' позиций подобрано'),
         el('span','badge payment',canDownload?(paid?'Оплата: отмечена':'Оплата: не оплачено'):'Оплата: счёт ещё не выставлен'),
         ...(canDownload?[download(preview),el('small','fine','Учебный документ · не для оплаты')]:[]),
-        ...(approvalAvailable?[add(el('div','hero-approval'),makeApproveButton(),...(approvalError?[el('p','fine',approvalError)]:[]))]:[])));
+        ...(approvalAvailable&&layout!=='flow'?[add(el('div','hero-approval'),makeApproveButton(),...(approvalError?[el('p','fine',approvalError)]:[]))]:[])));
     const progress=add(el('section','card progress-card'),el('h2','','Как идёт обработка'),timeline(step));
-    const top=add(el('div','overview'),...(layout==='flow'?[progress,hero]:[hero,progress]));
+    const top=el('div','overview');
+    if(layout==='flow'){
+      const current=add(el('section','flow-guide'),el('p','flow-kicker','ШАГ '+(step+1)+' ИЗ 4'),el('h2','',step===3?'Счёт готов':stage.title),
+        el('p','',!preview&&step===2?(data.buyerApproved?'Предложение согласовано. Дождитесь счёта.':'Проверьте замену, цены и сроки. Затем согласуйте аналоги.'):paid&&canDownload?'Оплата отмечена. Платить повторно не нужно.':stage.action));
+      if(approvalAvailable)current.append(makeApproveButton());
+      else if(canDownload)current.append(download(preview));
+      else current.append(link('Посмотреть позиции','#positions','flow-link'));
+      add(top,progress,add(el('div','flow-work'),current,hero));
+    }else add(top,hero,progress);
     const section=el('section','card item-section');section.id='positions';
     add(section,add(el('div','section-heading'),add(el('div'),el('p','eyebrow','СОСТАВ ЗАЯВКИ'),el('h2','','Товарные позиции')),
       el('span','badge',countText(items.length))));
@@ -184,19 +209,24 @@ function init(order,original){
       ...groups.map((group,i)=>['eta-'+i,{label:'Срок: '+etaText(group.eta),rows:group.rows}])
     ]);
     const shortcuts=[];
+    const search=el('input','desk-search');search.type='search';search.placeholder='Название или артикул';search.setAttribute('aria-label','Поиск по позициям');search.value=deskQuery;
     function filter(key,fromShortcut=false){
       activeFilter=options.has(key)?key:'all';
-      const {label,rows}=options.get(activeFilter);
+      const {label,rows:filtered}=options.get(activeFilter);
+      const query=layout==='desk'?deskQuery.trim().toLocaleLowerCase('ru'):'';
+      const rows=query?filtered.filter(item=>[item.clientName,item.supplierName,item.supplierSku].some(value=>value?.toLocaleLowerCase('ru').includes(query))):filtered;
       for(const b of [...filters.children,...shortcuts]) b.setAttribute('aria-pressed',String(b.dataset.key===activeFilter));
       filterTitle.textContent=label+' · '+rows.length+' из '+items.length;
       status.textContent=filterTitle.textContent;
-      results.replaceChildren(rows.length?positions(rows,step>=2||(!preview&&summary.matched>0)):el('p','empty','В этой группе пока нет позиций.'));
+      results.replaceChildren(rows.length?(layout==='cards'?productCards(rows):positions(rows,step>=2||(!preview&&summary.matched>0))):el('p','empty',query?'По этому запросу ничего не найдено.':'В этой группе пока нет позиций.'));
       if(fromShortcut)filterTitle.focus();
     }
     for(const [key,txt] of [['all','Все'],['matched','Подобраны · '+summary.matched],['pending','Ожидают · '+summary.pending]]){
       const b=el('button','filter',txt);b.type='button';b.dataset.key=key;b.onclick=()=>filter(key);filters.append(b);
     }
-    add(section,filters,filterTitle,status,results);
+    search.oninput=()=>{deskQuery=search.value;filter(activeFilter);};
+    if(layout==='desk')section.append(add(el('div','desk-tools'),filters,search));else section.append(filters);
+    add(section,filterTitle,status,results);
     if(summary.matched && summary.pending) section.append(el('p','pending-note','Итог '+money(summary.total)+' относится только к '+summary.matched+' оценённым позициям. Он может измениться после подбора оставшейся позиции.'));
     const visuals=[];
     if(summary.matched){
