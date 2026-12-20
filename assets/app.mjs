@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=5';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=7';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -17,8 +17,8 @@ const definitions=(pairs)=>add(el('dl','definitions'),...pairs.map(([key,value])
 const etaText=value=>value.replace(/(\d)-(\d)/g,'$1–$2');
 const plurals=new Intl.PluralRules('ru');
 const countText=n=>n+' '+({one:'позиция',few:'позиции',many:'позиций',other:'позиции'})[plurals.select(n)];
-const download=()=>{
-  const a=link('Скачать счёт PDF','./materials/invoice-demo.pdf','button');
+const download=(preview)=>{
+  const a=link('Скачать счёт PDF',preview?'./materials/invoice-demo.pdf':'./api/index.php?action=invoice','button');
   a.download='invoice-demo.pdf';
   return a;
 };
@@ -49,10 +49,12 @@ function positions(items, hasOffer){
     const cell=(label,value)=>{
       const td=el('td');td.dataset.label=label;td.textContent=value;return td;
     };
-    add(tbody,add(el('tr',matched?'':'pending'),desc,cell(names[1],item.quantity+' '+item.unit),
+    const leadCell=cell(names[4],matched?etaText(item.shippingEta||'Уточняется'):'Уточняется');
+    if(matched&&item.dispatchLead?.note)leadCell.append(el('small','dispatch-note',item.dispatchLead.note));
+    add(tbody,add(el('tr',matched?'':'pending'),desc,cell(names[1],item.quantity+' '+item.unit+(matched&&item.requestedQuantity!=null&&item.requestedQuantity!==item.quantity?' · запрошено '+item.requestedQuantity:'')),
       cell(names[2],matched?money(item.unitPriceKopecks):'Не определена'),
       cell(names[3],matched?money(item.lineTotalKopecks):'Не включена'),
-      cell(names[4],matched?etaText(item.shippingEta||'Уточняется'):'Уточняется')));
+      leadCell));
   }
   const caption=el('caption','sr-only','Позиции заявки: исходные наименования и товары поставщика');
   return add(table,caption,add(el('thead'),head),tbody);
@@ -103,7 +105,7 @@ function init(order,original){
         el('strong','amount',summary.matched?money(summary.total):'Уточняется'),
         el('p','',summary.matched+' из '+items.length+' позиций подобрано'),
         el('span','badge payment',canDownload?(paid?'Оплата: отмечена':'Оплата: не оплачено'):'Оплата: счёт ещё не выставлен'),
-        ...(canDownload?[download(),el('small','fine','Учебный документ · не для оплаты')]:[])));
+        ...(canDownload?[download(preview),el('small','fine','Учебный документ · не для оплаты')]:[])));
     const top=add(el('div','overview'),hero,add(el('section','card progress-card'),el('h2','','Как идёт обработка'),timeline(step)));
     const section=el('section','card item-section');section.id='positions';
     add(section,add(el('div','section-heading'),add(el('div'),el('p','eyebrow','СОСТАВ ЗАЯВКИ'),el('h2','','Товарные позиции')),
@@ -166,7 +168,7 @@ function init(order,original){
     if(canDownload){
       const docs=add(el('section','card invoice'),add(el('div'),el('p','eyebrow','ДОКУМЕНТЫ'),
         el('h2','','Счёт '+order.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)+ (paid?' · оплата отмечена':' · не оплачен')),
-        el('p','muted','Учебный PDF. Не для реальных платежей.')),download());
+        el('p','muted','Учебный PDF. Не для реальных платежей.')),download(preview));
       docs.id='documents';visuals.push(docs);
       tabs.append(link('К счёту','#documents'));
     }

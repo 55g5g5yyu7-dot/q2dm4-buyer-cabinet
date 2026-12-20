@@ -136,3 +136,5 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 .save-notice:empty{display:none}.save-notice.save-error{color:#8b3625}.seller-actions{flex-shrink:0}
 .seller-actions [hidden],.save-messages [hidden]{display:none}
 @media(max-width:760px){.seller-actions{width:100%}.seller-actions .seller-primary{flex:1}}
+
+.lead-editor{border:0;margin:.6rem 0 0;padding:0;min-width:0}.lead-editor legend{font-size:.82rem;font-weight:750;margin-bottom:.35rem}.lead-days{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:.45rem}.lead-editor small,.dispatch-note{display:block;margin-top:.23rem}.dispatch-note{color:var(--muted);overflow-wrap:anywhere}

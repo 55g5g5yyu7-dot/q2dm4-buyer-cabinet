@@ -27,6 +27,15 @@ with tempfile.TemporaryDirectory() as state:
             if 'csrf' in result:csrf=result['csrf']
             return result
         finally:c.close()
+    def pdf(expected):
+        conn=http.client.HTTPConnection('127.0.0.1',8080,timeout=4)
+        try:
+            conn.request('GET','/api/index.php?action=invoice')
+            res=conn.getresponse()
+            body=res.read()
+            assert res.status==expected,(res.status,body[:160])
+            if expected==200:assert body==(root/'materials/invoice-demo.pdf').read_bytes()
+        finally:conn.close()
     try:
         for _ in range(25):
             try:
@@ -41,26 +50,45 @@ with tempfile.TemporaryDirectory() as state:
         call('login',403,{'password':pwd},token='')
         call('login',403,{'password':pwd},origin='https://example.test')
         call('login',200,{'password':pwd})
-        rows=call('seller')['order']['items']
+        pdf(200)
+        seller=call('seller')['order']
+        rows=seller['items']
+        assert rows[0]['dispatchLead']=={'min':2,'max':3,'delay':None,'note':''}
+        patch={'revision':1,'stage':'invoice','payment':'paid','items':rows}
+        assert call('save',200,patch)['order']['paymentStatus']=='paid'
         rows[0]['unitPriceKopecks']+=100
-        patch={'revision':1,'stage':'invoice','payment':'unpaid','items':rows}
+        patch.update(revision=2,payment='unpaid',reviseInvoice=True)
+        call('save',422,patch) # Cannot reset payment and edit invoiced fields simultaneously.
+        rows[0]['unitPriceKopecks']-=100
+        assert call('save',200,patch)['order']['revision']==3
+        patch['revision']=3
+        rows[0]['unitPriceKopecks']+=100
+        rows[0]['dispatchLead']={'min':3,'max':2,'delay':5,'note':''}
+        call('save',422,patch)
+        rows[0]['dispatchLead']={'min':2,'max':3,'delay':5,'note':'Срок оценивается'}
+        patch['reviseInvoice']=False
         call('save',422,patch)
         patch['reviseInvoice']=True
         result=call('save',200,patch)['order']
-        assert result['revision']==2 and result['currentStage']=='review'
-        assert call('order')['order']['totalKopecks']==13179400
-        assert not call('order')['order']['invoiceAvailable']
+        assert result['revision']==4 and result['currentStage']=='review'
+        buyer=call('order')['order']
+        assert buyer['totalKopecks']==13179400 and buyer['items'][0]['dispatchLead']['delay']==5
+        assert not buyer['invoiceAvailable'] and buyer['items'][-1]['unitPriceKopecks'] is None
+        pdf(404)
         call('save',409,patch)
-        # Earlier stages hide prices from buyers without undoing edits.
-        patch.update(revision=2,stage='received')
-        early=call('save',200,patch)['order']
-        assert early['revision']==3 and early['items'][0]['unitPriceKopecks']==203900
+        patch.update(revision=4,stage='received')
+        call('save',422,patch)
+        patch['stage']='matching'
+        rows[0]['offeredQuantity']=9
+        rows[1]['dispatchLead']={'min':None,'max':None,'delay':None,'note':'Может быть от двух до пяти'}
+        assert call('save',200,patch)['order']['revision']==5
         hidden=call('order')['order']
-        assert hidden['revision']==3 and 'unitPriceKopecks' not in hidden['items'][0]
-        assert call('seller')['order']['items'][0]['unitPriceKopecks']==203900
-        patch.update(revision=3,stage='review')
+        assert hidden['items'][0]['quantity']==8 and 'unitPriceKopecks' not in hidden['items'][0]
+        patch.update(revision=5,stage='review')
         call('save',200,patch)
-        assert call('order')['order']['items'][0]['unitPriceKopecks']==203900
+        buyer=call('order')['order']
+        assert buyer['items'][0]['requestedQuantity']==8 and buyer['items'][0]['offeredQuantity']==9
+        assert buyer['items'][1]['shippingEta'] is None and buyer['items'][1]['dispatchLead']['note']=='Может быть от двух до пяти'
         call('logout',200,{})
         call('seller',401)
         print('PASS: access, CSRF, optimistic locking, buyer sync, invoice versioning')

@@ -84,20 +84,66 @@ function invoiceMatches(array $original,array $items): bool {
     };
     return $reduce($original)===$reduce($items);
 }
-function view(bool $seller): array {
+// Only known fixture phrases become numbers. Existing custom text is retained as a note.
+function legacyLead(?string $text): array {
+    return match ($text) {
+        '2-3 рабочих дня после оплаты' => ['min'=>2,'max'=>3,'delay'=>null,'note'=>''],
+        '5-7 рабочих дней после оплаты' => ['min'=>5,'max'=>7,'delay'=>null,'note'=>''],
+        default => ['min'=>null,'max'=>null,'delay'=>null,'note'=>$text??''],
+    };
+}
+function leadFrom(array $row): array {
+    return $row['dispatchLead']??legacyLead($row['shippingEta']??null);
+}
+function validatedLead(mixed $lead, int $id): array {
+    if(!is_array($lead))fail(422,"Строка $id: проверьте срок отгрузки.");
+    $min=$lead['min']??null;$max=$lead['max']??null;$delay=$lead['delay']??null;
+    $note=clean($lead['note']??'',160);
+    foreach([$min,$max,$delay] as $n)if($n!==null&&(!is_int($n)||$n<0||$n>365))fail(422,"Строка $id: срок задаётся целыми рабочими днями от 0 до 365.");
+    if(($min===null)!==($max===null)||($min!==null&&$max<$min)||($delay!==null&&($max===null||$delay<=$max)))
+        fail(422,"Строка $id: заполните обе границы срока. Задержка должна быть больше верхней границы.");
+    return ['min'=>$min,'max'=>$max,'delay'=>$delay,'note'=>$note];
+}
+function leadLabel(array $lead): ?string {
+    if($lead['min']===null)return null;
+    $range=$lead['min']===$lead['max']?(string)$lead['min']:$lead['min'].'–'.$lead['max'];
+    return $range.' раб. дн. после оплаты'.($lead['delay']===null?'':'; при задержке до '.$lead['delay'].' раб. дн.');
+}
+function allowedStages(array $row, bool $matches): array {
+    $current=$row['stage'];
+    if($row['payment']==='paid')return [$current];
+    return match($current){
+        'received'=>['received','matching'],
+        'matching'=>['received','matching','review'],
+        'review'=>['matching','review',...($matches?['invoice']:[])],
+        'invoice'=>['review','invoice'],
+    };
+}
+function view(bool $seller, ?array $r=null): array {
     $orig=source();
-    $r=cabinetRow();
+    $r??=cabinetRow();
     $items=$r['items'];
     $matches=invoiceMatches($orig['items'],$items);
-    if(!$seller && array_search($r['stage'],STAGES,true)<2){
-        $items=array_map(static fn(array $item)=>array_intersect_key($item,array_flip(['id','clientName','quantity','unit']))+['status'=>'pending'],$items);
+    foreach($items as $i=>&$item){
+        $item['requestedQuantity']=$orig['items'][$i]['quantity'];
+        $item['offeredQuantity']=$item['status']==='matched'?$item['quantity']:null;
+        $item['dispatchLead']=leadFrom($item);
+        $item['shippingEta']=leadLabel($item['dispatchLead']);
+    }
+    unset($item);
+    if(!$seller && in_array($r['stage'],['received','matching'],true)){
+        $items=array_map(static fn(array $item)=>[
+            'id'=>$item['id'],'clientName'=>$item['clientName'],'quantity'=>$item['requestedQuantity'],
+            'requestedQuantity'=>$item['requestedQuantity'],'unit'=>$item['unit'],'status'=>'pending',
+        ],$items);
     }
     $total=0;$matched=0;
     foreach($items as $item)if($item['status']==='matched'){$total+=$item['lineTotalKopecks'];$matched++;}
     return ['number'=>$orig['number'],'payer'=>$orig['payer'],'invoice'=>$orig['invoice'],'currency'=>'RUB',
         'items'=>$items,'totalKopecks'=>$total,'processedCount'=>$matched,'totalCount'=>count($items),
         'paymentStatus'=>$r['payment'],'currentStage'=>$r['stage'],'revision'=>(int)$r['revision'],'updatedAt'=>$r['updated_at'],
-        'invoiceAvailable'=>$r['stage']===DEFAULT_STAGE&&$matches];
+        'invoiceAvailable'=>$r['stage']===DEFAULT_STAGE&&$matches,
+        ...($seller?['allowedStages'=>allowedStages($r,$matches),'matchesOriginalInvoice'=>$matches]:[])];
 }
 function clean(mixed $text,int $limit): string {
     if(!is_string($text))fail(422,'Проверьте текстовые поля.');
@@ -109,42 +155,60 @@ function saveOrder(array $input): array {
     $original=source()['items'];
     $stage=$input['stage']??null;$payment=$input['payment']??null;$revision=$input['revision']??null;
     if(!in_array($stage,STAGES,true)||!in_array($payment,['unpaid','paid'],true)||!is_int($revision))fail(422,'Проверьте этап, оплату и версию заявки.');
+    $saved=cabinetRow();
+    if((int)$saved['revision']!==$revision)fail(409,'Заявка уже изменена в другой вкладке. Загрузите свежую версию.');
     $received=$input['items']??null;
     if(!is_array($received)||!array_is_list($received)||count($received)!==count($original))fail(422,'Сохраняйте все исходные строки заявки.');
     $items=[];
     foreach($received as $i=>$row){
         if(!is_array($row)||($row['id']??null)!==$original[$i]['id'])fail(422,'Проверьте порядок позиций.');
-        $qty=$row['quantity']??null;
+        $qty=$row['offeredQuantity']??$row['quantity']??$original[$i]['quantity'];
         if(!is_int($qty)||$qty<1||$qty>10000)fail(422,'Количество должно быть целым от 1 до 10 000.');
         $name=clean($row['supplierName']??'',200);
         $sku=clean($row['supplierSku']??'',48);
-        $eta=clean($row['shippingEta']??'',100);
+        $lead=array_key_exists('dispatchLead',$row)
+            ?validatedLead($row['dispatchLead'],$row['id'])
+            :leadFrom($saved['items'][$i]);
         $price=$row['unitPriceKopecks']??null;
         $provided=$name!=='';
         if($provided&&(!is_int($price)||$price<0||$price>100000000))fail(422,'Для подобранной позиции укажите цену.');
-        if(!$provided && ($price!==null||$sku!==''||$eta!==''))fail(422,'Укажите товар или очистите цену, артикул и срок.');
+        if(!$provided && ($price!==null||$sku!==''||$lead['min']!==null||$lead['note']!==''))fail(422,'Укажите товар или очистите цену, артикул и срок.');
+        if(!$provided)$qty=$original[$i]['quantity'];
         $item=['id'=>$row['id'],'clientName'=>$original[$i]['clientName'],'supplierName'=>$provided?$name:null,'supplierSku'=>$sku!==''?$sku:null,
             'quantity'=>$qty,'unit'=>$original[$i]['unit'],'unitPriceKopecks'=>$provided?$price:null,
-            'lineTotalKopecks'=>$provided?$qty*$price:null,'shippingEta'=>$eta!==''?$eta:null,'status'=>$provided?'matched':'pending'];
+            'lineTotalKopecks'=>$provided?$qty*$price:null,'shippingEta'=>leadLabel($lead),'dispatchLead'=>$lead,'status'=>$provided?'matched':'pending'];
         $items[]=$item;
     }
     $matches=invoiceMatches($original,$items);
+    if($saved['payment']==='paid'){
+        if($stage!==DEFAULT_STAGE||!invoiceMatches($saved['items'],$items))
+            fail(422,'Сначала отдельно снимите учебную отметку оплаты, не меняя этап и позиции счёта.');
+    }
     if($stage===DEFAULT_STAGE&&!$matches){
-        if(($input['reviseInvoice']??false)!==true)fail(422,'Подтвердите перевод предложения на проверку.');
-        if($payment==='paid')fail(422,'Оплаченный учебный счёт нельзя заменить изменением цены.');
+        if($saved['stage']!==DEFAULT_STAGE||($input['reviseInvoice']??false)!==true||$payment==='paid')
+            fail(422,'Исходный счёт не совпадает с предложением. Оставьте заявку на проверке.');
         $stage='review';
     }
-    if($payment==='paid'&&$stage!==DEFAULT_STAGE)fail(422,'Статус оплаты меняется только на этапе со счётом.');
+    if(!in_array($stage,allowedStages($saved,$matches),true))fail(422,'Переход недоступен с текущего этапа.');
+    if($payment==='paid'&&($saved['stage']!==DEFAULT_STAGE||$stage!==DEFAULT_STAGE))
+        fail(422,'Сначала выставьте счёт, затем отдельно отметьте оплату.');
     $now=gmdate('c');
     $q=db()->prepare('UPDATE cabinet SET revision=revision+1,stage=?,items=?,payment=?,updated_at=? WHERE id=1 AND revision=?');
     $q->execute([$stage,json_encode($items,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$payment,$now,$revision]);
     if(!$q->rowCount())fail(409,'Заявка уже изменена в другой вкладке. Загрузите свежую версию.');
-    return view(true);
+    return view(true,['revision'=>$revision+1,'stage'=>$stage,'items'=>$items,'payment'=>$payment,'updated_at'=>$now]);
 }
 try {
     $action=$_GET['action']??'order';
     $method=$_SERVER['REQUEST_METHOD']??'GET';
     if($method==='GET'&&$action==='order')reply(200,['order'=>view(false)]);
+    if($method==='GET'&&$action==='invoice'){
+        if(!view(false)['invoiceAvailable'])fail(404,'Актуальный счёт пока не выставлен.');
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="invoice-demo.pdf"');
+        readfile(__DIR__.'/../materials/invoice-demo.pdf');
+        exit;
+    }
     session();
     if($method==='GET'&&$action==='session')reply(200,['signedIn'=>signedIn(),'csrf'=>$_SESSION['csrf']]);
     if($method==='GET'&&$action==='seller'){

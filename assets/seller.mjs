@@ -1,4 +1,4 @@
-import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=5';
+import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=7';
 const root=document.querySelector('#seller');
 const status=document.createElement('p');
 status.className='seller-status';status.setAttribute('role','status');
@@ -34,7 +34,7 @@ function edit(order, savedMessage=''){
   const form=el('form','','seller-form');
   form.noValidate=true;
   const meta=el('section','','card seller-meta');
-  const stage=el('select');stages.forEach(x=>stage.append(option(x.id,x.id==='invoice'?'Счёт готов':x.title)));stage.value=order.currentStage;
+  const stage=el('select');stages.filter(x=>order.allowedStages.includes(x.id)).forEach(x=>stage.append(option(x.id,x.id==='invoice'?'Счёт готов':x.title)));stage.value=order.currentStage;
   const payment=add(el('select'),option('unpaid','Не оплачено'),option('paid','Оплачено (демо)'));payment.value=order.paymentStatus;
   const summary=el('p','','seller-summary');
   const review=el('div','','seller-diff');review.setAttribute('aria-live','polite');
@@ -55,7 +55,7 @@ function edit(order, savedMessage=''){
   reload.onclick=()=>{if(!dirty||confirm('Загрузить свежую версию и сбросить правки в этой вкладке?'))refresh().catch(e=>feedback(e.message,true));};
   logout.onclick=async()=>{if(dirty&&!confirm('Выйти без сохранения?'))return;try{await api('logout',{});location.reload();}catch(e){status.textContent=e.message;}};
   add(meta,el('p','Версия '+order.revision+' · изменения становятся видны покупателю после сохранения','muted'),
-    field('Этап обработки',stage),field('Оплата',payment),
+    field('Этап обработки',stage),...(order.currentStage==='invoice'?[field('Оплата',payment)]:[]),
     consequence);
   form.append(meta,summary);
   const rows=el('div','','seller-lines');
@@ -67,37 +67,45 @@ function edit(order, savedMessage=''){
     const name=inp(item.supplierName??'');const sku=inp(item.supplierSku??'','text',48);
     const qty=inp(String(item.quantity),'number');qty.min='1';qty.max='10000';qty.step='1';qty.required=true;
     const price=inp(item.unitPriceKopecks===null?'':String(item.unitPriceKopecks/100),'text',22);price.inputMode='decimal';price.placeholder='Например, 2 038,50';
-    const eta=inp(item.shippingEta??'','text',100);
+    const lead=item.dispatchLead;
+    const day=value=>{const input=inp(value??'','number');input.min='0';input.max='365';input.step='1';return input;};
+    const min=day(lead.min),max=day(lead.max),delay=day(lead.delay),note=inp(lead.note,'text',160);
+    const leadFields=add(el('fieldset','','lead-editor'),el('legend','Срок отгрузки · рабочие дни после оплаты'),
+      add(el('div','','lead-days'),field('От',min),field('До',max),field('При задержке до',delay)),
+      field('Примечание (не влияет на расчёт)',note),
+      el('small','Оставьте обе границы пустыми, если срок уточняется.','muted'));
     const detail=el('p','','seller-line-summary');
-    add(details,sum,add(el('div','','editor-grid'),field('Предложенный товар',name),field('Артикул',sku),field('Срок отгрузки',eta)));
+    add(details,sum,add(el('div','','editor-grid'),field('Предложенный товар',name),field('Артикул',sku)),leadFields);
     const heading=el('h3',item.clientName,'seller-item-title');
     const context=add(el('div','','seller-item-context'),el('span',String(item.id).padStart(2,'0'),'item-index'),add(el('div'),heading,
-      el('p',item.supplierName||'Товар ещё подбирается','muted'),details));
-    const row=add(el('section','','seller-item'),context,field('Количество · '+item.unit,qty),field('Цена за ед. · ₽',price),
+      el('p','Запрошено: '+item.requestedQuantity+' '+item.unit,'muted'),details));
+    const row=add(el('section','','seller-item'),context,field('Предлагаем · '+item.unit,qty),field('Цена за ед. · ₽',price),
       add(el('div','','seller-line-total'),el('small','Сумма строки'),detail));
     rows.append(row);
-    controls.push({id:item.id,name,sku,qty,price,eta,detail,details});
+    controls.push({id:item.id,name,sku,qty,price,min,max,delay,note,detail,details});
   }
   let dirty=false,saving=false;
-  const draft=()=>controls.map(({id,name,sku,qty,price,eta})=>({id,supplierName:name.value.trim(),
-    supplierSku:sku.value.trim(),quantity:qty.valueAsNumber,unitPriceKopecks:parseRubles(price.value),shippingEta:eta.value.trim()}));
+  const days=input=>input.value===''?null:input.valueAsNumber;
+  const draft=()=>controls.map(({id,name,sku,qty,price,min,max,delay,note})=>({id,supplierName:name.value.trim(),
+    supplierSku:sku.value.trim(),offeredQuantity:qty.valueAsNumber,unitPriceKopecks:parseRubles(price.value),dispatchLead:{min:days(min),max:days(max),delay:days(delay),note:note.value.trim()}}));
   function update(){
     let count=0,total=0;
     const lines=draft();
-    const revising=stage.value==='invoice'&&!invoiceMatches(original,lines);
+    const revising=stage.value==='invoice'&&!invoiceMatches(original,lines.map(row=>({...row,quantity:row.offeredQuantity})));
+    const paid=order.paymentStatus==='paid';
     const early=stage.value==='received'||stage.value==='matching';
-    consequence.textContent=early?'На этом этапе покупатель видит заявку без цен. Чтобы показать сохранённые цены, выберите «Предложение на проверке».':revising?'Старый PDF останется неизменным. После сохранения покупатель увидит новую сумму на этапе «Предложение на проверке».':'Оригинал счёта доступен покупателю только на этапе «Счёт готов» и при совпадении состава и цен.';
+    consequence.textContent=paid?'Оплаченные позиции защищены. Чтобы изменить цену или состав, сначала отдельно снимите учебную отметку оплаты.':early?'На этом этапе покупатель видит исходную заявку без цен. Цены появятся на этапе проверки предложения.':revising?'Старый PDF останется неизменным. После сохранения покупатель увидит новую сумму на этапе «Предложение на проверке».':'Оригинал счёта доступен покупателю только на этапе «Счёт готов» и при совпадении состава и цен.';
     consequence.classList.toggle('warning',revising);
     submit.textContent=revising?'Сохранить и отправить на проверку':'Сохранить заявку';
     lines.forEach((row,i)=>{
-      const valid=row.supplierName&&Number.isInteger(row.unitPriceKopecks)&&Number.isInteger(row.quantity);
-      if(valid){count++;total+=row.unitPriceKopecks*row.quantity;}
-      controls[i].detail.textContent=valid?money(row.unitPriceKopecks*row.quantity):row.supplierName?'Укажите цену и количество':'Ожидает подбора';
+      const valid=row.supplierName&&Number.isInteger(row.unitPriceKopecks)&&Number.isInteger(row.offeredQuantity);
+      if(valid){count++;total+=row.unitPriceKopecks*row.offeredQuantity;}
+      controls[i].detail.textContent=valid?money(row.unitPriceKopecks*row.offeredQuantity):row.supplierName?'Укажите цену и количество':'Ожидает подбора';
     });
     const changed=lines.filter((row,i)=>{
       const saved=order.items[i];
-      return row.quantity!==saved.quantity||row.unitPriceKopecks!==saved.unitPriceKopecks||
-        row.supplierName!==(saved.supplierName??'')||row.supplierSku!==(saved.supplierSku??'')||row.shippingEta!==(saved.shippingEta??'');
+      return row.offeredQuantity!==saved.quantity||row.unitPriceKopecks!==saved.unitPriceKopecks||
+        row.supplierName!==(saved.supplierName??'')||row.supplierSku!==(saved.supplierSku??'')||JSON.stringify(row.dispatchLead)!==JSON.stringify(saved.dispatchLead);
     });
     dirty=changed.length>0||stage.value!==order.currentStage||payment.value!==order.paymentStatus;
     submit.disabled=saving||!dirty;
@@ -117,15 +125,16 @@ function edit(order, savedMessage=''){
     for(const [i,entry] of controls.entries()){
       const row=items[i];
       if(!entry.qty.reportValidity())return;
+      for(const control of [entry.min,entry.max,entry.delay])if(!control.validity.valid){entry.details.open=true;control.reportValidity();return;}
       if(!Number.isFinite(row.unitPriceKopecks)&&row.unitPriceKopecks!==null || row.supplierName&&row.unitPriceKopecks===null){
         feedback('Строка '+row.id+': введите цену в рублях, до двух знаков после запятой.',true);
         entry.price.focus();return;
       }
-      if(!row.supplierName&&(row.unitPriceKopecks!==null||row.supplierSku||row.shippingEta)){
+      if(!row.supplierName&&(row.unitPriceKopecks!==null||row.supplierSku||row.dispatchLead.min!==null||row.dispatchLead.max!==null||row.dispatchLead.delay!==null||row.dispatchLead.note)){
         entry.details.open=true;feedback('Строка '+row.id+': укажите товар поставщика или очистите его данные.',true);entry.name.focus();return;
       }
     }
-    const reviseInvoice=stage.value==='invoice'&&!invoiceMatches(original,items);
+    const reviseInvoice=stage.value==='invoice'&&!invoiceMatches(original,items.map(row=>({...row,quantity:row.offeredQuantity})));
     if(reviseInvoice&&payment.value==='paid'){
       feedback('Сначала снимите учебную отметку оплаты: оплаченный счёт нельзя заменить правкой цены.',true);payment.focus();return;
     }
