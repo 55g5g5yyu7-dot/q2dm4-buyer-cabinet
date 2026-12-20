@@ -3,10 +3,50 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Управление заявкой · Продавец</title>
-<link rel="stylesheet" href="../assets/style.css?v=14"><script type="module" src="../assets/seller.mjs?v=14"></script>
+<link rel="stylesheet" href="../assets/style.css?v=22"><script type="module" src="../assets/seller.mjs?v=14"></script>
+<script type="module" src="../assets/app.mjs?v=22"></script>
 </head>
 <body>
-<header class="top"><div class="shell top-inner"><a class="brand" href="../"><span class="mark" aria-hidden="true">/</span><span>Заявки и документы</span></a><nav class="portal-nav" aria-label="Роль в кабинете"><a href="../">Покупатель</a><a href="./" aria-current="page">Продавец</a></nav></div></header>
+<header class="top cabinet-top">
+  <div class="shell top-inner">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">/</span><span>Заявки и документы</span></a>
+    <div class="layout-control"><span id="layout-label">Шаблон</span><nav id="buyer-layouts" class="layout-switcher" aria-label="Шаблоны кабинета покупателя"><a class="layout-button" href="../" title="Открыть основной шаблон покупателя">Основной</a>
+        <a class="layout-button" href="../?layout=flow" title="Открыть шаблон «Маршрут» у покупателя">Маршрут</a>
+        <a class="layout-button" href="../?layout=desk" title="Открыть шаблон «Реестр» у покупателя">Реестр</a>
+        <a class="layout-button" href="../?layout=cards" title="Открыть шаблон «Карточки» у покупателя">Карточки</a></nav></div>
+    <div class="top-actions">
+      <button class="guide-trigger" id="open-guide" type="button" aria-haspopup="dialog">Инструкция</button>
+      <nav class="portal-nav" aria-label="Роль в кабинете"><a href="../">Покупатель</a><a href="./" aria-current="page">Продавец</a></nav>
+    </div>
+  </div>
+</header>
 <main class="shell seller" id="seller"><p role="status">Загружаем учебную заявку…</p><noscript>Включите JavaScript, чтобы открыть редактор.</noscript></main>
 <footer class="shell">Учебный контур. Только вымышленные данные.</footer>
+<dialog class="review-guide" id="review-guide" aria-labelledby="guide-title">
+  <div class="guide-heading">
+    <h2 id="guide-title" tabindex="-1">Как проверить кабинет</h2>
+    <button class="guide-close" type="button" aria-label="Закрыть" data-guide-close>×</button>
+  </div>
+  <div id="guide-invite">
+    <p>Хотите посмотреть, как покупатель и продавец проходят заявку от подбора до счёта? В инструкции все четыре этапа и ссылка на готовый пример.</p>
+    <label class="guide-optout"><input type="checkbox" id="guide-optout"> Больше не показывать</label>
+    <div class="guide-actions">
+      <button class="button" id="read-guide" type="button" autofocus>Читать инструкцию</button>
+      <button class="guide-secondary" type="button" data-guide-close>Не сейчас</button>
+    </div>
+  </div>
+  <div id="guide-steps" hidden>
+    <ol class="guide-steps">
+      <li><strong>Заявка принята.</strong> Покупатель и продавец видят исходный список. Аналоги, цены и счёт ещё не показываются.</li>
+      <li><strong>Подбор товаров.</strong> Продавец подбирает аналоги, вводит количество, цены и сроки отгрузки. Покупатель видит сохранённые позиции и предварительную сумму.</li>
+      <li><strong>Проверка предложения.</strong> Продавец отправляет предложение на проверку. Покупатель сверяет позиции и нажимает «Согласовать аналоги». Если состав, цены или сроки изменятся, предложение нужно согласовать заново.</li>
+      <li><strong>Счёт.</strong> После согласования продавец выставляет счёт. Покупатель видит, что в него вошло, и скачивает PDF. Отметку оплаты ставит продавец; реальных платежей нет.</li>
+    </ol>
+    <p class="guide-note">Рабочая заявка общая для всех посетителей. В готовом примере можно переключать этапы, не меняя её.</p>
+    <div class="guide-actions">
+      <a class="button" href="../?demo=invoice">Открыть пример счёта</a>
+      <a class="guide-secondary" href="../">Кабинет покупателя</a>
+    </div>
+  </div>
+</dialog>
 </body></html>

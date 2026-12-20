@@ -353,7 +353,7 @@ function initGuide(){
 }
 
 initGuide();
-try {
+if(main.id==='main')try {
   const [response,fixture]=await Promise.all([fetch('./api/index.php?action=order',{cache:'no-store'}),fetch('./materials/order.json')]);
   if(!response.ok||!fixture.ok)throw Error('Order unavailable');
   const [live,original]=await Promise.all([response.json(),fixture.json()]);
