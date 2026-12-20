@@ -51,6 +51,16 @@ with tempfile.TemporaryDirectory() as state:
         assert call('order')['order']['totalKopecks']==13179400
         assert not call('order')['order']['invoiceAvailable']
         call('save',409,patch)
+        # Earlier stages hide prices from buyers without undoing edits.
+        patch.update(revision=2,stage='received')
+        early=call('save',200,patch)['order']
+        assert early['revision']==3 and early['items'][0]['unitPriceKopecks']==203900
+        hidden=call('order')['order']
+        assert hidden['revision']==3 and 'unitPriceKopecks' not in hidden['items'][0]
+        assert call('seller')['order']['items'][0]['unitPriceKopecks']==203900
+        patch.update(revision=3,stage='review')
+        call('save',200,patch)
+        assert call('order')['order']['items'][0]['unitPriceKopecks']==203900
         call('logout',200,{})
         call('seller',401)
         print('PASS: access, CSRF, optimistic locking, buyer sync, invoice versioning')

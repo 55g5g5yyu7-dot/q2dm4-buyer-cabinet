@@ -59,7 +59,7 @@ function positions(items, hasOffer){
 }
 function init(order,original){
   const form=el('nav','scenario');form.setAttribute('aria-label','Режим и этапы просмотра');
-  const bar=add(el('div','scenario-caption'),el('strong','','Режим просмотра'),el('small','','Демо не меняет данные продавца'));
+  const bar=add(el('div','scenario-caption'),el('strong','','Режим просмотра'),el('small','','Кнопки 1–4 показывают исходный пример, а не правки продавца'));
   const buttons=el('div','scenario-buttons');
   const requested=new URLSearchParams(location.search).get('stage');
   let mode=stages.some(s=>s.id===requested)?requested:'live';
@@ -87,7 +87,7 @@ function init(order,original){
     const paid=data.paymentStatus==='paid';
     const {step,stage,items,summary,canDownload}=viewAt(data,mode);
     const preview=mode!=='live';
-    const revision=add(el('p',preview?'preview-label':'revision'),el('span','',preview?'Сценарий · исходные данные':'Рабочая заявка · версия '+data.revision));
+    const revision=add(el('p',preview?'preview-label':'revision'),el('span','',preview?'Демо · исходные данные':'Рабочая заявка · версия '+data.revision));
     if(!preview){
       const refresh=el('button','text-button','Обновить данные');refresh.type='button';
       refresh.onclick=()=>refreshOrder(true);
@@ -158,6 +158,7 @@ function init(order,original){
       definitions([['Организация',payer.name],['ИНН',payer.inn],['КПП',payer.kpp],['Адрес',payer.address],['Почта',payer.email]]),
       el('p','muted',payer.note));
     details.open=true;
+    if(mode==='live' && step<2) visuals.unshift(el('p','pending-note','Цены появятся, когда продавец переведёт заявку на проверку предложения.'));
     if(mode==='live' && step===2) visuals.unshift(el('p','pending-note','Обновлённое предложение. Актуальный счёт ещё не выставлен.')); 
 
     const tabs=add(el('nav','jump-links'),link('К позициям','#positions'),link('К реквизитам','#payer'));
