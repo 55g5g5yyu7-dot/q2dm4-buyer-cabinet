@@ -84,9 +84,7 @@ function init(order,original){
     };
     buttons.append(button);
   }
-  const showDemo=el('button','filter','Открыть учебное демо');showDemo.type='button';
-  showDemo.onclick=()=>buttons.querySelector('[data-mode="invoice"]').click();
-  add(form,bar,buttons,showDemo);
+  add(form,bar,buttons);
   const body=el('div');
   const live=el('p','sr-only');live.setAttribute('role','status');
   add(main,form,live,body);document.querySelector('#load')?.remove();
@@ -94,7 +92,7 @@ function init(order,original){
   let activeFilter='all',approving=false,approvalError='';
   function render(){
     const isDemo=mode!=='live';
-    buttons.hidden=!isDemo;showDemo.hidden=isDemo;
+    buttons.hidden=!isDemo;
     demoLabel.textContent=isDemo?'Учебное демо · исходные цены':'Рабочая заявка';
     demoDescription.textContent=isDemo?'Это фиксированный пример. Изменения продавца видны в текущей заявке.':'Здесь отображаются сохранённые изменения продавца.';
     for(const button of buttons.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
