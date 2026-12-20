@@ -10,7 +10,7 @@ import time
 root=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as state:
     pwd=subprocess.check_output(['php',str(root/'scripts/init.php'),state,'http://127.0.0.1:8080'],text=True).strip()
-    http=subprocess.Popen(['php','-S','127.0.0.1:8080','-t',str(root)],env={**os.environ,'Q2DM4_STATE':state},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    server=subprocess.Popen(['php','-S','127.0.0.1:8080','-t',str(root)],env={**os.environ,'Q2DM4_STATE':state},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     cookie=''
     csrf=''
     def call(action,expect=200,payload=None,origin='http://127.0.0.1:8080',token=None):
@@ -54,5 +54,5 @@ with tempfile.TemporaryDirectory() as state:
         call('seller',401)
         print('PASS: access, CSRF, optimistic locking, buyer sync, invoice versioning')
     finally:
-        http.terminate()
-        http.wait(timeout=5)
+        server.terminate()
+        server.wait(timeout=5)
