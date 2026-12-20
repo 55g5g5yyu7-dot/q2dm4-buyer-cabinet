@@ -1,0 +1,30 @@
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {stages,viewAt,summarize} from '../assets/model.mjs';
+const read = file => readFile(new URL('../materials/'+file,import.meta.url));
+const order = JSON.parse(await read('order.json'));
+test('nine lines total 131 786 rubles; unquoted line has no money fields',()=>{
+  assert.deepEqual(summarize(order.items),{matched:9,pending:1,total:13178600});
+  assert.equal(order.totalKopecks,13178600);
+  for(const line of order.items) {
+    if(line.status==='matched')assert.equal(line.lineTotalKopecks,line.quantity*line.unitPriceKopecks);
+    else assert.equal(line.lineTotalKopecks,null);
+  }
+});
+test('all four steps render with the invoice available only in the last one',()=>{
+  for(const [i,stage] of stages.entries()){
+    const view=viewAt(order,stage.id);
+    assert.equal(view.step,i);
+    assert.equal(view.canDownload,i===3);
+    assert.equal(view.summary.matched,i<2?0:9);
+    assert.equal(view.items.length,10);
+  }
+  assert.equal(viewAt(order,'not-a-stage').stage.id,'invoice');
+});
+test('the supplied PDF is packaged intact',async()=>{
+  const {createHash}=await import('node:crypto');
+  const pdf=await read('invoice-demo.pdf');
+  assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+  assert.equal(createHash('sha256').update(pdf).digest('hex'),'2ef1a0789df8505bd1e3615409a79b0af3f1978f07ba7931021730a383d8c7fd');
+});
