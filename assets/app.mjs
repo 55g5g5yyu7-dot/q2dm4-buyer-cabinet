@@ -1,4 +1,4 @@
-import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=13';
+import {money,stages,viewAt,offerBreakdown} from './model.mjs?v=14';
 const main=document.querySelector('main');
 const el=(tag,cls='',txt='')=>{
   const n=document.createElement(tag);
@@ -102,7 +102,7 @@ function init(order,original){
     const paid=data.paymentStatus==='paid';
     const {step,stage,items,summary,canDownload}=viewAt(data,mode);
     const preview=mode!=='live';
-    const revision=add(el('p',preview?'preview-label':'revision'),el('span','',preview?'Демо · исходные данные':'Рабочая заявка · версия '+data.revision));
+    const revision=add(el('p',preview?'preview-label':'revision'),el('span','',preview?'Демо · исходные данные':'Рабочая заявка'));
     if(!preview){
       const refresh=el('button','text-button','Обновить данные');refresh.type='button';
       refresh.onclick=()=>refreshOrder(true);
@@ -215,19 +215,16 @@ function init(order,original){
       visuals.unshift(approval);
     }
 
-    const tabs=add(el('nav','jump-links'),link('К позициям','#positions'),link('К реквизитам','#payer'));
-    tabs.setAttribute('aria-label','Разделы заявки');
     if(canDownload){
       const docs=add(el('section','card invoice'),add(el('div'),el('p','eyebrow','ДОКУМЕНТЫ'),
         el('h2','','Счёт '+data.invoice.number),el('p','muted',countText(summary.matched)+' · '+money(summary.total)+ (paid?' · оплата отмечена':' · не оплачен')),
         el('p','muted','Учебный PDF. Не для реальных платежей.')),download(preview));
       docs.id='documents';visuals.push(docs);
-      tabs.append(link('К счёту','#documents'));
     }
     details.id='payer';
     const payerWasOpen=body.querySelector('#payer')?.open;
     if(payerWasOpen!==undefined)details.open=payerWasOpen;
-    body.replaceChildren(top,tabs,...visuals,section,details);
+    body.replaceChildren(top,...visuals,section,details);
   }
   let loading=false;
   async function refreshOrder(force=false){
@@ -238,7 +235,7 @@ function init(order,original){
       if(!response.ok)throw new Error('Request failed');
       const {order:next}=await response.json();
       if(mode==='live'&&next.revision>order.revision){
-        order=next;render();live.textContent='Заявка обновлена до версии '+next.revision+'.';
+        order=next;render();live.textContent='Данные заявки обновлены.';
         if(force)body.querySelector('.text-button')?.focus();
       }else if(force){live.textContent='Данные уже актуальны';const btn=body.querySelector('.text-button');if(btn)btn.textContent='Актуально';}
     }catch{

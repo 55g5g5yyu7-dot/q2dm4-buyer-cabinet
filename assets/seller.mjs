@@ -1,4 +1,4 @@
-import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=13';
+import {money,stages,parseRubles,invoiceMatches} from './model.mjs?v=14';
 const root=document.querySelector('#seller');
 const status=document.createElement('p');
 status.className='seller-status';status.setAttribute('role','status');
@@ -18,7 +18,9 @@ function option(value,text){return Object.assign(el('option',text),{value});}
 function field(label,input){return add(el('label',label),input);}
 function inp(value='',type='text',max=200){return Object.assign(el('input'),{value,type,maxLength:max});}
 function show(title,...children){root.replaceChildren(el('h1',title),status,...children);}
+let stopWatching=()=>{};
 function edit(order, savedMessage=''){
+  stopWatching();
   const form=el('form','','seller-form');
   form.noValidate=true;
   const meta=el('section','','card seller-meta');
@@ -45,7 +47,7 @@ function edit(order, savedMessage=''){
   const submit=Object.assign(el('button','Сохранить заявку','button seller-primary'),{type:'submit'});
   const issue=Object.assign(el('button','Выставить счёт','button seller-primary'),{type:'button'});
   issue.hidden=!order.canIssueInvoice;
-  const reload=Object.assign(el('button','Загрузить свежую версию','filter'),{type:'button'});
+  const reload=Object.assign(el('button','Загрузить актуальные данные','filter'),{type:'button'});
   reload.hidden=true;
   const messages=el('div','','save-messages');
   const notice=el('p',savedMessage,'save-notice');
@@ -56,21 +58,13 @@ function edit(order, savedMessage=''){
   function feedback(text,error=false){
     notice.textContent=text;notice.classList.toggle('save-error',error);buyer.hidden=true;
   }
-  const checkApproval=Object.assign(el('button','Проверить согласование','filter'),{type:'button'});
-  checkApproval.onclick=async()=>{
-    if(dirty||saving)return;
-    checkApproval.disabled=true;
-    try{
-      const {order:latest}=await api('seller');
-      if(latest.revision!==order.revision)edit(latest);
-      else feedback('Покупатель пока не согласовал предложение.');
-    }catch(e){feedback(e.message,true);}finally{checkApproval.disabled=false;}
-  };
-  reload.onclick=()=>{if(!dirty||confirm('Загрузить свежую версию и сбросить правки в этой вкладке?'))refresh().catch(e=>feedback(e.message,true));};
+  reload.onclick=()=>{if(!dirty||confirm('Загрузить актуальные данные и сбросить правки в этой вкладке?'))refresh().catch(e=>feedback(e.message,true));};
   const stepHeading=el('h2','Этап обработки');
   stepHeading.id='seller-stages-title';meta.setAttribute('aria-labelledby',stepHeading.id);
-  add(meta,add(el('div','','seller-stage-heading'),stepHeading,el('p','Версия '+order.revision,'muted')),
-    stageList,consequence,...(order.canIssueInvoice?[issue]:order.currentStage==='review'?[checkApproval]:[]),
+  const approvalBadge=el('span',order.buyerApproved?'Согласовано покупателем':'Не согласовано','approval-badge '+(order.buyerApproved?'approved':'pending'));
+  approvalBadge.setAttribute('role','status');
+  add(meta,add(el('div','','seller-stage-heading'),stepHeading,...(order.currentStage==='review'||order.currentStage==='invoice'?[approvalBadge]:[])),
+    stageList,consequence,...(order.canIssueInvoice?[issue]:[]),
     ...(order.currentStage==='invoice'?[field('Оплата',payment)]:[]));
   form.append(meta,summary);
   const rows=el('div','','seller-lines');
@@ -142,7 +136,6 @@ function edit(order, savedMessage=''){
     }
     submit.disabled=saving||!dirty;
     issue.disabled=saving||dirty;
-    checkApproval.disabled=saving||dirty;
     summary.hidden=order.currentStage==='received';
     summary.textContent='Предварительный итог: '+money(total)+' · оценено '+count+' из '+controls.length;
     review.textContent=changed.length?'Строк изменено: '+changed.length+' · '+money(order.totalKopecks)+' → '+money(total):
@@ -153,6 +146,21 @@ function edit(order, savedMessage=''){
   form.append(add(el('div','','sticky-actions'),messages,add(el('div','','seller-actions'),submit,reload)));
   form.prepend(el('p','Общая учебная заявка. Изменения видны всем, кто открыл этот прототип.','muted'));
   show('Заявка №'+order.number,form);update();
+  if(order.currentStage==='review'){
+    let checking=false, active=true;
+    async function watchApproval(){
+      if(!active||checking||document.hidden||dirty||saving)return;
+      checking=true;
+      try{
+        const {order:latest}=await api('seller');
+        if(active&&!dirty&&!saving&&latest.revision>order.revision)edit(latest);
+      }catch{ /* Keep the last saved state; the next check will retry. */ }
+      finally{checking=false;}
+    }
+    const timer=setInterval(watchApproval,4000);
+    document.addEventListener('visibilitychange',watchApproval);
+    stopWatching=()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',watchApproval);};
+  }else stopWatching=()=>{};
   issue.onclick=async()=>{
     if(saving||dirty)return;
     saving=true;issue.textContent='Выставляем…';reload.hidden=true;
@@ -194,7 +202,7 @@ function edit(order, savedMessage=''){
     try{
       const {order:saved}=await api('save',{revision:order.revision,stage:selectedStage,payment:payment.value,items,reviseInvoice});
       const early=saved.currentStage==='received'||saved.currentStage==='matching';
-      const message='Сохранено · версия '+saved.revision+'. '+(early?'Покупатель видит сохранённые цены; итог предварительный.':reviseInvoice?'Покупатель видит новое предложение. Старый счёт скрыт.':'Покупатель видит актуальное предложение.');
+      const message='Заявка сохранена. '+(early?'Покупатель видит сохранённые цены; итог предварительный.':reviseInvoice?'Покупатель видит новое предложение. Старый счёт скрыт.':'Покупатель видит актуальное предложение.');
       edit(saved,message);
       root.querySelector('.save-notice')?.focus({preventScroll:true});
     }catch(e){

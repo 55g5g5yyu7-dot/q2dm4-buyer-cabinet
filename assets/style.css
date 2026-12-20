@@ -160,3 +160,11 @@ footer{padding:1.45rem 0 1.8rem;font-size:.78rem;color:var(--muted)}
 .approval-card{padding:1rem;margin-bottom:1rem}.approval-card p{margin:.35rem 0 .55rem}
 
 .hero-approval{margin-top:.55rem}.hero-approval .button{width:100%;justify-content:center}
+
+.seller-meta{grid-template-columns:minmax(0,1fr)}
+.seller-meta .seller-steps{width:100%}
+.seller-stage-heading{align-items:center;flex-wrap:wrap;margin-bottom:0}
+.approval-badge{display:inline-flex;align-items:center;gap:.35rem;border:1px solid #e9ce97;background:#fcf3df;color:#6f480f;padding:.35rem .6rem;border-radius:99px;font-size:.79rem;font-weight:750}
+.approval-badge::before{content:"";width:.45rem;height:.45rem;border-radius:50%;background:currentColor;flex:none}
+.approval-badge.approved{background:#e3f2e8;border-color:#b2d4bf;color:#235742}
+.seller-meta .seller-primary{justify-self:start}
